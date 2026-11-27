@@ -17,7 +17,7 @@ using LocalOptimizationDoneRight: LocalOptimizationDoneRight as LODR, AdaptiveLo
 import PoseLib
 using PoseLib: LeZach
 import VisualGeometryToolkitCore
-using VisualGeometryToolkitCore: AbstractOptimizationStrategy, RefitFamily, ExternalRefit, FixedScale, ConsensusAnchored,
+using VisualGeometryToolkitCore: LossFamily, AbstractOptimizationStrategy, RefitFamily, ExternalRefit, FixedScale, ConsensusAnchored,
     LossWidth, FixedS2, scale_interface, optimization_path, lo_label, lo_marker, loss_family, external_workspace,
     external_refit!, prepare_external!, Correspondences, CameraModel, EssentialMat, EuclideanMap, RefineProblem, RefineKind,
     estimator_kind, solve, BackendRefit, OptimizationPath, found_model, LevenbergMarquardt, PoseLibSolver, LmStops, Irls, TLSShape, cheiral_pose_fast,
@@ -36,14 +36,14 @@ include(joinpath(pkgdir(VisualGeometryToolkitCore), "test", "lo_timing", "bench_
     @test RefitFamily(lm) isa ExternalRefit && RefitFamily(lz) isa ExternalRefit
     @test optimization_path(lm) === OptimizationPath.irls && optimization_path(lz) === OptimizationPath.gnc
     @test lo_label(lm) == "TLS-IRLS" && lo_label(lz) == "TLS-LZ"
-    @test loss_family(lm) === :tls && loss_family(lz) === :tls
+    @test loss_family(lm) === LossFamily.tls && loss_family(lz) === LossFamily.tls
     @test scale_interface(lm) isa FixedScale && scale_interface(lz) isa FixedScale
     # the adaptive arm: this package's refine algorithm, its BackendRefit an external refiner
     alg = AdaptiveLossWidthRefit()
     @test estimator_kind(alg) isa RefineKind && alg.lm === LevenbergMarquardt(PoseLibSolver(); optimization_strategy = Irls{TLSShape}())
     ad = BackendRefit(alg, LmStops(; max_iter = 25))
     @test ad isa AbstractOptimizationStrategy && RefitFamily(ad) isa ExternalRefit
-    @test scale_interface(ad) isa ConsensusAnchored && optimization_path(ad) === OptimizationPath.irls && loss_family(ad) === :tls
+    @test scale_interface(ad) isa ConsensusAnchored && optimization_path(ad) === OptimizationPath.irls && loss_family(ad) === LossFamily.tls
     @test lo_label(ad) == raw"TLS-IRLS-$\hat s$" && lo_marker(ad) === Symbol("square*")
     @test (alg.rounds, alg.min_support, alg.cheirality_vote_points, alg.efficiency_constant) === (5, 8, 256, 2.5)
     @test_throws ArgumentError AdaptiveLossWidthRefit(; rounds = 0)

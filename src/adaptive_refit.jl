@@ -82,7 +82,7 @@ const _ADAPT_STOPS = LmStops(; max_iter = Int(_config_default("adaptive_loss_wid
 # its scale.
 VgtkCore.optimization_path(::AdaptiveLossWidthRefit) = OptimizationPath.irls
 VgtkCore.scale_interface(::AdaptiveLossWidthRefit) = ConsensusAnchored()
-VgtkCore.loss_family(::AdaptiveLossWidthRefit) = :tls
+VgtkCore.loss_family(::AdaptiveLossWidthRefit) = LossFamily.tls
 VgtkCore.lo_label(::AdaptiveLossWidthRefit) = raw"TLS-IRLS-$\hat s$"
 VgtkCore.lo_marker(::AdaptiveLossWidthRefit) = Symbol("square*")
 

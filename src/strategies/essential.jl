@@ -116,19 +116,9 @@ end
 # The state (`PosteriorWeightState(n; ν, s_hat_sq, log_two_outlier_halfwidth, codimension,
 # inlier_prior, prior)` — the scoring's scale prior, π clamped by the toolkit's one clamp), the ECM cycle's four
 # updates (`square_distances!`, `update_weights!`, `update_scale!`, `update_inlier_prior!`, in that order, called once
-# in `_mixture_ecm_cycle!`), the NLL (`mixture_nll(pws, r, n)`) and the κ² table
+# inline at the seed and in the nuisance block), the NLL (`mixture_nll(pws, r, n)`) and the κ² table
 # (`tabulate!(tab, StudentTMixture(pws))`) are all VisualGeometryToolkitCore's; nothing of the
 # mixture's math is restated here.
-
-# One ECM cycle of the mixture at fixed ν from the unsquared residuals `r[1:n]`: Core's four updates in order, each an
-# exact conditional maximisation (the mixture NLL never rises). The seed's first cycle and the nuisance block's.
-function _mixture_ecm_cycle!(pws::PosteriorWeightState, r::AbstractVector, n::Int)
-    square_distances!(sq_distances(pws), r, n)
-    update_weights!(pws, n)
-    update_scale!(pws, n)
-    update_inlier_prior!(pws, n)
-    return nothing
-end
 
 # The setup both mixture arms' dispatch shares: E's lift provider and a fresh ECM
 # state at the consensus set's (ν, ŝ², π), from the one posterior seeding
@@ -154,7 +144,9 @@ end
 function _seed_mixture!(prov, pws::PosteriorWeightState, tab::TabulatedLift, θ₀, n::Int)
     lift_refresh!(prov, θ₀)
     seed_nll = mixture_nll(pws, lift_residuals(prov), n)
-    _mixture_ecm_cycle!(pws, lift_residuals(prov), n)
+    # one ECM cycle at fixed ν from the residuals: Core's four updates in order, each an exact conditional maximisation
+    square_distances!(sq_distances(pws), lift_residuals(prov), n)
+    update_weights!(pws, n); update_scale!(pws, n); update_inlier_prior!(pws, n)
     tabulate!(tab, StudentTMixture(pws))
     return seed_nll
 end
@@ -376,7 +368,10 @@ _adapts_scale(::LiftedMixtureMethod) = true
 _adapts_scale(method::LiftedReGeMMMethod) = method.scale_interface isa SelfScaling
 function update_nuisance!(lh::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood})
     m = lh.method
-    _adapts_scale(m) && _mixture_ecm_cycle!(m.pws, lift_residuals(m.prov), m.n)
+    if _adapts_scale(m)   # one ECM cycle at fixed ν: Core's four updates in order
+        square_distances!(sq_distances(m.pws), lift_residuals(m.prov), m.n)
+        update_weights!(m.pws, m.n); update_scale!(m.pws, m.n); update_inlier_prior!(m.pws, m.n)
+    end
     return nothing
 end
 update_weights!(lh::LiftedReGeMMLikelihood) = (tabulate!(lh.method.table, StudentTMixture(lh.method.pws)); nothing)

@@ -1,4 +1,4 @@
-# R22: contract test — a bracket microbenchmark of the external-refit contract (`external_workspace`, `external_refit!`): the refit layer's `lo_ns`
+# The LO timing benchmark: the external arms through Estimation's `LocalOptimization` front end (the refit layer's `lo_ns` bracket)
 # =============================================================================
 # lo_timing/bench.jl — the LO timing benchmark this package's timing gate runs
 # (test/test_lo_timing_gate.jl). A standalone script, run in its own
@@ -31,17 +31,17 @@
 #
 # The truncation loss width is the selection's outlier half-width as the
 # absolute pool-frame loss width (the arms' `LossWidth` currency). They are
-# external refiners, timed through VisualGeometryToolkitCore's external-refit contract
-# directly (a bracket microbenchmark of the refit layer's `lo_ns`: Estimation's
-# `LocalOptimization` front end does not run an external refit):
-# `external_workspace` once per pair (outside the timing), then one
-# `external_refit!(ws, lo, problem, seed, LossWidth(w), scoring)` per call —
-# the E seed's cheirality plus PoseLib's camera-aware pose refine
-# (`RefineProblem(cs, pose, (; K1, K2))` under `LevenbergMarquardt(PoseLibSolver(); …)`),
-# the bracket Table 1 reports (the refit layer's `lo_ns`); the pose → essential conversion and the record (a FitResult) are
-# inside it now (negligible). The arms read no scoring (they are handed `nothing`).
-# A "call" is one `external_refit!`. `import PoseLib` loads PoseLib's backend
-# (and its Estimation extension, which holds the E route of a BackendRefit).
+# external refiners, timed through Estimation's `LocalOptimization` front end, as
+# the evaluation's refit layer times them (its `lo_ns`): one cache per pair, built
+# by `init(RefineProblem(problem, seed, (; frame)), LocalOptimization(lo; scoring =
+# nothing); width = LossWidth(w))` outside the timing (the refiner's
+# `external_workspace`), then one `solve!(reinit!(cache, seed))` per call — the
+# refiner's preparation (none for a BackendRefit), the E seed's cheirality and
+# PoseLib's camera-aware pose refine (`RefineProblem(cs, pose, (; K1, K2))` under
+# `LevenbergMarquardt(PoseLibSolver(); …)`), the bracket Table 1 reports; the pose →
+# essential conversion and the record (a FitResult) are inside it (negligible). The
+# arms read no scoring. A "call" is one refit. `import PoseLib` loads PoseLib's
+# backend (and its Estimation extension, which holds the E route of a BackendRefit).
 #
 # THE LIFT KERNELS (from VisualGeometryToolkitCore's bench, with the lift core): the
 # joint-(θ,z) HQ and the GNC normal-equation accumulations on the 5-dof
@@ -61,8 +61,9 @@ using PoseLib: LeZach
 using LocalOptimizationDoneRight: LiftState, _lift_hq_increment!, _lift_gnc_increment!, _seed_lift_z!, FlatStart
 using VisualGeometryToolkitCore: RowsWorkspace, sampson_residuals!, sampson_jacobian_rows!, Correspondences, withattrs,
     retract, retract_directions,
-    zero_tangent, backproject_with_jacobian, EssentialManifold5, deploy, external_workspace, external_refit!,
+    zero_tangent, backproject_with_jacobian, EssentialManifold5, deploy, init, solve!, reinit!, RefineProblem,
     LossWidth, BackendRefit, LevenbergMarquardt, PoseLibSolver, LmStops, Irls, TLSShape
+using VisualGeometryToolkitEstimation: LocalOptimization
 using StaticArrays, LinearAlgebra, Random
 
 const OUT = ARGS[1]
@@ -94,8 +95,10 @@ const FRAMES = [(; Kc1 = pr.Kc1, Kc2 = pr.Kc2, cs = pool_correspondences(pr)) fo
 # outlier half-width of the call set.
 const LOSS_WIDTH = LossWidth(HALFWIDTH)
 
-external_workspaces(lo) = [external_workspace(lo, PROBS[i], FRAMES[i], nothing) for i in eachindex(PROBS)]
-ext_call(ws, lo, i, seed) = external_refit!(ws[i], lo, PROBS[i], seed, LOSS_WIDTH, nothing)
+# One LocalOptimization cache per pair, built outside the timing (its seed: the pair's first; every call re-points it).
+refit_caches(lo) = [init(RefineProblem(PROBS[i], first(PAIRS[i].seeds), (; frame = FRAMES[i])),
+                         LocalOptimization(lo; scoring = nothing); width = LOSS_WIDTH) for i in eachindex(PROBS)]
+ext_call(caches, i, seed) = solve!(reinit!(caches[i], seed))
 
 # =============================================================================
 # The lift kernels on the seeded scene
@@ -130,7 +133,7 @@ const KERNELS = [
 
 # Each arm as Core's record measures it (call_set.jl's `call_set_arm`): its sorted µs per call over the reps, bytes
 # per call; the workspaces are built once per pair, outside the timing.
-external_arm(ctor) = call_set_arm(() -> (lo = ctor(); ws = external_workspaces(lo); (i, seed) -> ext_call(ws, lo, i, seed)), PAIRS, REPS)
+external_arm(ctor) = call_set_arm(() -> (caches = refit_caches(ctor()); (i, seed) -> ext_call(caches, i, seed)), PAIRS, REPS)
 
 write_bench_record(OUT, "test/lo_timing/bench.jl", NCALLS, REPS,
                    [[name => external_arm(ctor) for (name, ctor) in EXTERNAL_ARMS];

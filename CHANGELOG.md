@@ -9,6 +9,14 @@ changes (the suite's expected values are unchanged).
 
 ### Breaking
 
+- **On VisualGeometryToolkitCore 0.14's front-end gaps.** The registry rows state their loss family as Core's
+  `LossFamily` enum (`LossFamily.tls`, was `:tls`), as `AdaptiveLossWidthRefit`'s `loss_family` does; every strategy
+  answers Core's `with_stops(lo, StopAfterIteration(n))` (its `max_iter`, every other field kept), so the local
+  optimization's budget can be given at the solve (`solve(…, LocalOptimization(lo; scoring); stops)`,
+  `Ransac(…); stops`); the mixture lifts' ECM cycle is Core's four public updates in order, inline (the private
+  `_mixture_ecm_cycle!`, a copy of Core's retired composite, is deleted); `ConsensusScale` is imported from Core,
+  its owner. The LO timing bench times the external arms through Estimation's `LocalOptimization` front end
+  (`init` per pair outside the bracket, `solve!(reinit!(cache, seed))` per call). Bit-identical.
 - **PoseLib's truncated refiners are VisualGeometryToolkitCore's `BackendRefit`; the synonym arms are deleted.**
   `PoseLibLm(n)` → `BackendRefit(LevenbergMarquardt(PoseLibSolver(); optimization_strategy = Irls{TLSShape}()),
   LmStops(; max_iter = n))`, `PoseLibLZ(n)` → the same with `optimization_strategy = LeZach()` (PoseLib's), its
@@ -25,7 +33,7 @@ changes (the suite's expected values are unchanged).
   `solve(RefineProblem(f, pose₀), AdaptiveLossWidthRefit(lm; rounds, efficiency_constant, min_support,
   cheirality_vote_points); stops = LmStops(; max_iter), scale = FixedS2(ŝ²₀))`, with `init`/`solve!`/`reinit!` (the
   cache owns the moment's buffer). Its external refiner is `BackendRefit(AdaptiveLossWidthRefit(), LmStops(; max_iter
-  = 25))`; its consensus bootstrap is Estimation's `ConsensusScale` (the deleted `consensus_s2!`, which 0.8.0's
+  = 25))`; its consensus bootstrap is `ConsensusScale` (Core's since its front-end gaps; the deleted `consensus_s2!`, which 0.8.0's
   PoseLib extension still called). An E-only use on another problem is an `ArgumentError` (was an `ErrorException`).
 - **No PoseLib extension, no PoseLib weak dependency**: the package composes PoseLib's backend through Core's
   `solve` only; `import PoseLib` makes the refines run.

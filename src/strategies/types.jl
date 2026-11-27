@@ -598,6 +598,24 @@ VgtkCore.with_width(lo::GmHqEps, w) = GmHqEps(lo.max_iter, lo.μ, lo_width_value
 VgtkCore.with_width(lo::BarronAdaptive, w) =
     BarronAdaptive(lo.max_iter, lo.α_min, lo.truncation_multiple, lo.n_sub, lo_width_value(w))
 
+# The local optimization's budget given at the solve (VisualGeometryToolkitCore's `with_stops`, which
+# VisualGeometryToolkitEstimation's `LocalOptimization` and `Ransac` apply to their strategy): every strategy here is a
+# block-coordinate loop, so its stops are a `StopAfterIteration(n)`, its `max_iter` (a Gnc's total across rungs); every
+# other field is carried across through the type's own constructor.
+VgtkCore.with_stops(lo::StudentTUniform, s::StopAfterIteration) = StudentTUniform(s.n)
+VgtkCore.with_stops(lo::StuTuBCD, s::StopAfterIteration) = StuTuBCD(s.n, lo.tol)
+VgtkCore.with_stops(lo::HQ{K, W}, s::StopAfterIteration) where {K, W} = HQ{K, W}(s.n, lo.μ, lo.init, lo.width)
+VgtkCore.with_stops(lo::WelschHQNewton{W}, s::StopAfterIteration) where {W} = WelschHQNewton{W}(s.n, lo.μ, lo.width)
+VgtkCore.with_stops(lo::WelschHQEcm, s::StopAfterIteration) = WelschHQEcm(s.n, lo.efficiency_constant, lo.μ)
+VgtkCore.with_stops(lo::BarronHQ{W}, s::StopAfterIteration) where {W} = BarronHQ{W}(lo.α, s.n, lo.μ, lo.width)
+VgtkCore.with_stops(lo::GmHqEps{W}, s::StopAfterIteration) where {W} = GmHqEps{W}(s.n, lo.μ, lo.width)
+VgtkCore.with_stops(lo::Gnc{S, W}, s::StopAfterIteration) where {S, W} = Gnc{S, W}(s.n, lo.factor, lo.entry, lo.budget, lo.width)
+VgtkCore.with_stops(lo::StuTuHQTabulated, s::StopAfterIteration) =
+    StuTuHQTabulated(s.n, lo.γ, lo.μ, lo.lut_points, lo.patience)
+VgtkCore.with_stops(lo::StuTuRegemm, s::StopAfterIteration) = StuTuRegemm(s.n, lo.η, lo.lut_points, lo.scale_interface)
+VgtkCore.with_stops(lo::BarronAdaptive{W}, s::StopAfterIteration) where {W} =
+    BarronAdaptive{W}(s.n, lo.α_min, lo.truncation_multiple, lo.n_sub, lo.width)
+
 # The self-scaling Welsch-HQ-ECM deploys its loss through the same `loss_at`
 # at its ONE width mode: `EfficiencyConstant(efficiency_constant)`, the multiple at which
 # the ECM re-estimates ŝ² every iteration. An absolute width (`LossWidth`, a
@@ -632,20 +650,20 @@ VgtkCore.lo_width(lo::WelschHQEcm) = EfficiencyConstant(lo.efficiency_constant)
 # static reweighting, the IRLS column; Le–Zach's relaxed TLS multiplies its
 # penalty by 1.5 per LM iteration until it collapses to hard truncation —
 # explicit continuation, the GNC column; ReGeMM's σ-graduated rounds are GNC
-# too. The Student-t/uniform mixture arms report loss family :tls — they share
+# too. The Student-t/uniform mixture arms report loss family `LossFamily.tls` — they share
 # the paper's "uniform mixtures" column.
 #
 #   type                 tag                      path                   scale          family   label                     shape              parametric
 const _STRATEGY_ROWS = (
-    (StudentTUniform,     "student_t_uniform",     OptimizationPath.irls, SelfScaling(), :tls,    raw"Stu-$t$U-IRLS",       nothing,           false),
+    (StudentTUniform,     "student_t_uniform",     OptimizationPath.irls, SelfScaling(), LossFamily.tls, raw"Stu-$t$U-IRLS",       nothing,           false),
     (HQ,                  "hq",                    OptimizationPath.hq,   nothing,       nothing, nothing,                  nothing,           true),
     (Gnc,                 "gnc",                   OptimizationPath.gnc,  nothing,       nothing, nothing,                  nothing,           true),
-    (StuTuBCD,            "stu_tu_bcd",            OptimizationPath.bcd,  SelfScaling(), :tls,    raw"Stu-$t$U-BCD",        nothing,           false),
+    (StuTuBCD,            "stu_tu_bcd",            OptimizationPath.bcd,  SelfScaling(), LossFamily.tls, raw"Stu-$t$U-BCD",        nothing,           false),
     (WelschHQNewton,      "welsch_hq_newton",      OptimizationPath.hq,   nothing,       nothing, raw"Welsch-HQ (Newton)",  WelschShape,       false),
     (WelschHQEcm,         "welsch_hq_ecm",         OptimizationPath.hq,   SelfScaling(), nothing, raw"Welsch-HQ (ECM)",     WelschShape,       false),
     (BarronHQ,            "barron_hq",             OptimizationPath.hq,   nothing,       nothing, raw"Barron-HQ",           BarronShape,       false),
-    (StuTuHQTabulated,    "stu_tu_hq_tabulated",   OptimizationPath.hq,   SelfScaling(), :tls,    raw"Stu-$t$U-HQ",         nothing,           false),
-    (StuTuRegemm,         "stu_tu_regemm",         OptimizationPath.gnc,  nothing,       :tls,    raw"Stu-$t$U-ReGeMM",     nothing,           false),
+    (StuTuHQTabulated,    "stu_tu_hq_tabulated",   OptimizationPath.hq,   SelfScaling(), LossFamily.tls, raw"Stu-$t$U-HQ",         nothing,           false),
+    (StuTuRegemm,         "stu_tu_regemm",         OptimizationPath.gnc,  nothing,       LossFamily.tls, raw"Stu-$t$U-ReGeMM",     nothing,           false),
     (BarronAdaptive,      "barron_adaptive",       OptimizationPath.irls, nothing,       nothing, raw"Barron-IRLS",         BarronShape,       false),
     (GmHqEps,             "gm_hq_eps",             OptimizationPath.hq,   nothing,       nothing, raw"GM-HQ ($\epsilon$)",  GemanMcclureShape, false),
 )

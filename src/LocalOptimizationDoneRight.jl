@@ -52,7 +52,7 @@ using VisualGeometryToolkitCore: VisualGeometryToolkitCore, AbstractOptimization
     refine!, JeffreysPrior, SquaredScale, ScaleMAP, EstimationProblem, solve, AbstractEstimationAlgorithm, RefineKind, weighted_sq, ReturnCode,
     IncrementSize, LadderConverged, LeftBasin, toml_default, parse_defaults, ConfigVersions, ConfigMigration, RowsWorkspace, task_buffers, rows_provider, lift_init, lift_refresh!, lift_jacobian!,
     lift_retract, lift_model, lift_valid, lift_rows, lift_residuals, lift_size,
-    BlockCoordinateDescent, StopAfterIteration, CONTINUE, path_suffix, optimization_path, OptimizationPath, EssentialMat,
+    BlockCoordinateDescent, StopAfterIteration, CONTINUE, path_suffix, optimization_path, OptimizationPath, LossFamily, EssentialMat,
     BackendRefit, LevenbergMarquardt, PoseLibSolver, LmStops, FitResult, SolveStats, NullParameters, RefineProblem,
     FixedS2, LossWidth, OutlierHalfwidth, TLSShape, EuclideanMap, Vec3, cheiral_pose_fast, deploy, loss_width,
     loss_width_to_outlier_halfwidth, codimension, mahalanobis_distances!, with_width, init, solve!, reinit!
@@ -66,7 +66,8 @@ import VisualGeometryToolkitCore: locally_optimize!, update_model!, update_resid
 using VisualGeometryToolkitCore: Irls, LOSS_TAGS, lo_loss, strategy_loss, lo_width_value, lo_construct
 using VisualGeometryToolkitEstimation: VisualGeometryToolkitEstimation, LoBuffers, MinimalSolveProblem,
     BoundedProblem, EssentialProblem, PosteriorLikelihood, StopWhenNoImprovement,
-    posterior_irls!, consensus_posterior, required_outlier_halfwidth, RelativePoseProblem, ConsensusScale
+    posterior_irls!, consensus_posterior, required_outlier_halfwidth, RelativePoseProblem
+using VisualGeometryToolkitCore: ConsensusScale   # the consensus set's scale ŝ² (Core's estimator)
 
 include("config_defaults.jl")          # configs/default.toml → `_DEFAULTS_OF_RECORD`, `_config_default`
 include("lift/schedules.jl")           # LoSchedule, MuLadder, GeometricAnneal, gnc_schedule

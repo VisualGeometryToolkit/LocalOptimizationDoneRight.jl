@@ -128,6 +128,26 @@ end
     end
 end
 
+# The local optimization's budget given at the solve (`stops`, VisualGeometryToolkitCore's `with_stops`): the strategy at
+# `max_iter = n`, every other field kept, and the solve bit for bit the strategy built with that budget.
+@testset "the LO budget from the solve's stops" begin
+    stops = VgtkCore.StopAfterIteration(3)
+    arms = (HQ{WelschShape}(efficiency_constant = 1.5) => msac, BarronHQ(-2.0; efficiency_constant = 1.5 / sqrt(2.0)) => msac,
+            GmHqEps(efficiency_constant = 1.0) => msac, Gnc{Irls{TLSShape}}(efficiency_constant = 2.5) => msac,
+            WelschHQEcm(efficiency_constant = 1.5) => msac, WelschHQNewton(efficiency_constant = 1.5) => msac,
+            BarronAdaptive(efficiency_constant = 1.5) => msac, StuTuBCD() => msac, StudentTUniform() => stu,
+            StuTuHQTabulated() => stu, StuTuRegemm() => stu)
+    @testset "$(nameof(typeof(lo)))" for (lo, scoring) in arms
+        lo3 = VgtkCore.with_stops(lo, stops)
+        @test typeof(lo3) === typeof(lo) && lo3.max_iter == 3
+        @test all(getfield(lo3, f) === getfield(lo, f) for f in fieldnames(typeof(lo)) if f !== :max_iter)
+        @test VgtkCore.with_stops(lo, nothing) === lo
+        a = solve(RefineProblem(problem, seed), LocalOptimization(lo; scoring); stops)
+        b = run_lo(lo3, problem, scoring, seed)
+        @test a.u == b.u && (a.retcode, a.stop_rule, a.stats) === (b.retcode, b.stop_rule, b.stats)
+    end
+end
+
 # StuTuRegemm accepts a refit only when it lowers its lifted objective. The
 # scene's draws differ across Julia versions, and on Julia 1.12's it stays at
 # the seed where on 1.13's it recovers the pose: on both it does not worsen
