@@ -55,7 +55,7 @@ using VisualGeometryToolkitCore: VisualGeometryToolkitCore, AbstractOptimization
     BlockCoordinateDescent, StopAfterIteration, CONTINUE, path_suffix, optimization_path, OptimizationPath, LossFamily, EssentialMat,
     BackendRefit, LevenbergMarquardt, PoseLibSolver, LmStops, FitResult, SolveStats, NullParameters, RefineProblem,
     FixedS2, LossWidth, OutlierHalfwidth, TLSShape, EuclideanMap, Vec3, cheiral_pose_fast, deploy, loss_width,
-    loss_width_to_outlier_halfwidth, codimension, mahalanobis_distances!, with_width, init, solve!, reinit!
+    loss_width_to_outlier_halfwidth, codimension, mahalanobis_distances!, with_width, init, solve!, reinit!, iteration_budget
 # The contract verbs this package adds methods to.
 import VisualGeometryToolkitCore: locally_optimize!, init_state!, update_model!, update_residuals!, post_iteration!,
     update_nuisance!, update_weights!, stopping_criterion, stop_reason, current_cost,

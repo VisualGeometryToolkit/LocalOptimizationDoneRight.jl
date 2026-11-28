@@ -15,13 +15,14 @@ changes (the suite's expected values are unchanged).
   (Estimation's `lo_cache!`: `init` once per cache type, `solve!(reinit!(c, θ; f, alg))` per call); the state is no
   longer the problem's context. Their methods and likelihoods are configuration: `ScoreBcdMethod(tol)`,
   `ManifoldLiftHQ(loss, μ, zblock, init)` (the z₀ start policy a field), `ManifoldLiftGnc(loss, entry, factor,
-  budget, max_iter)`, `LiftedMixtureMethod(μ, patience, lut_points, γ)`, `LiftedReGeMMMethod(η, lut_points)`;
+  budget)` (its rungs laid out over the run's `iteration_budget(stops)`, which reaches its seed), `LiftedMixtureMethod(μ, patience, lut_points, γ)`, `LiftedReGeMMMethod(η, lut_points)`;
   `WelschEcmScale()`, `LiftedMixtureLikelihood()`, `LiftedReGeMMLikelihood(scale_interface)` and
   `BarronAdaptiveLikelihood(width2, α_min, truncation_multiple, n_sub)` hold no state. The states own what a run moves
   (the provider and lift state from the one reuse policy, the ECM posterior, the κ² table, the graduated weights, the
   ECM's visited charts `traj` and seed chart), seeded by each method's `init_state!` (in place on reuse); the
   score-matched ascent and the mixture lifts read their run's data from Estimation's `ScoredProblem`. The likelihoods'
-  hooks take the state (`update_nuisance!(lh, state)`); Barron's α is the posterior state's `shape_parameter`, its
+  hooks take the state, first (`update_nuisance!(state, lh)`), and the seed takes the run's stops (`init_state!(method,
+  prob, θ₀, stops)`); Barron's α is the posterior state's `shape_parameter`, its
   weights its `posterior`'s. Bit-identical (the arm-by-arm old-vs-new comparison).
 - **On VisualGeometryToolkitCore 0.14's front-end gaps.** The registry rows state their loss family as Core's
   `LossFamily` enum (`LossFamily.tls`, was `:tls`), as `AdaptiveLossWidthRefit`'s `loss_family` does; every strategy

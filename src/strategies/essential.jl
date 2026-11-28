@@ -43,7 +43,7 @@
 # The policy is configuration: the loss it moves and the visited charts (the D2 candidate store) are the run's
 # state's (`ManifoldLiftHQState`'s `loss` and `traj`).
 struct WelschEcmScale <: AbstractWeightPolicy end
-function update_nuisance!(::WelschEcmScale, s::ManifoldLiftHQState)
+function update_nuisance!(s::ManifoldLiftHQState, ::WelschEcmScale)
     res = lift_residuals(s.prov); n = lift_size(s.prov)
     push!(s.traj, s.θ)                               # record the iterate BEFORE the scale moves
     sωr2 = 0.0; sω = 0.0
@@ -56,7 +56,7 @@ function update_nuisance!(::WelschEcmScale, s::ManifoldLiftHQState)
     sω > 0 && (s.loss = rescale(s.loss, solve(EstimationProblem(SquaredScale, (; rss = sωr2, dof = sω)), ScaleMAP(JeffreysPrior())).u))
     return nothing
 end
-update_weights!(::WelschEcmScale, ::ManifoldLiftHQState) = nothing          # closed-form Welsch: no table
+update_weights!(::ManifoldLiftHQState, ::WelschEcmScale) = nothing          # closed-form Welsch: no table
 current_s2(::WelschEcmScale, s::ManifoldLiftHQState) = scale_s2(s.loss)   # the ECM scale (VGC `Recorded`)
 
 # Convexified-Newton lift (Zach & Bourmaud 2018): same fixed-scale setup as the GN
@@ -226,7 +226,7 @@ end
 # The seed state: the ECM state at the consensus set (`_mixture_lift_setup!`), the table and the lift state, the
 # flat z₀ (VGC's), then the shared mixture seed — the seed-NLL cap level and the FIRST ECM + table from the seed
 # residuals.
-function init_state!(m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+function init_state!(m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProblem}, model, _stops)
     pws = _empty_posterior()
     prov = _mixture_lift_setup!(pws, prob)
     θ₀ = lift_init(prov, model)
@@ -236,7 +236,7 @@ function init_state!(m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProb
                                                                      tabulated_lift(m.lut_points; γ = m.γ))
     return _seed_lifted_mixture!(state, θ₀)
 end
-function init_state!(state::LiftedMixtureState, m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+function init_state!(state::LiftedMixtureState, m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProblem}, model, _stops)
     prov = _mixture_lift_setup!(state.pws, prob)
     state.prov = prov; state.n = lift_size(prov)
     state.table = tabulated_lift(m.lut_points; γ = m.γ); state.ls = provider_lift_state(prov)
@@ -260,7 +260,7 @@ _lift_zblock(::LiftedMixtureMethod) = JointGaussNewton()
 
 # Likelihood (scale/weight model): ECM scale (`update_nuisance!`, shared with
 # ReGeMM below), then the κ² regularizer table.
-update_weights!(::LiftedMixtureLikelihood, state::LiftedMixtureState) = _mixture_tabulate!(state)
+update_weights!(state::LiftedMixtureState, ::LiftedMixtureLikelihood) = _mixture_tabulate!(state)
 
 # Best-track the incumbent on ANY drop in the true objective; count flat iters.
 function post_iteration!(state::LiftedMixtureState, method::LiftedMixtureMethod, prob, θ, iter)
@@ -387,19 +387,19 @@ const _MixtureLiftState = Union{LiftedMixtureState, LiftedReGeMMState}
 _lift_objective(state, ::_MixtureLiftMethod, r) = mixture_nll(state.pws, r, state.n)
 _adapts_scale(::LiftedMixtureLikelihood) = true
 _adapts_scale(lh::LiftedReGeMMLikelihood) = lh.scale_interface isa SelfScaling
-function update_nuisance!(lh::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood}, s::_MixtureLiftState)
+function update_nuisance!(s::_MixtureLiftState, lh::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood})
     if _adapts_scale(lh)   # one ECM cycle at fixed ν: Core's four updates in order
         square_distances!(sq_distances(s.pws), lift_residuals(s.prov), s.n)
         update_weights!(s.pws, s.n); update_scale!(s.pws, s.n); update_inlier_prior!(s.pws, s.n)
     end
     return nothing
 end
-update_weights!(::LiftedReGeMMLikelihood, s::LiftedReGeMMState) = (tabulate!(s.table, StudentTMixture(s.pws)); nothing)
+update_weights!(s::LiftedReGeMMState, ::LiftedReGeMMLikelihood) = (tabulate!(s.table, StudentTMixture(s.pws)); nothing)
 current_s2(::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood}, s::_MixtureLiftState) = s_hat_sq(s.pws)   # the ECM ŝ² (VGC `Recorded`)
 
 # The seed state: the ECM state at the consensus set (`_mixture_lift_setup!`), the table, then u⁽⁰⁾ and the shared
 # mixture seed.
-function init_state!(m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+function init_state!(m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProblem}, model, _stops)
     pws = _empty_posterior()
     prov = _mixture_lift_setup!(pws, prob)
     θ₀ = lift_init(prov, model)
@@ -407,7 +407,7 @@ function init_state!(m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProbl
                                                         tabulated_lift(m.lut_points), Float64[])
     return _seed_lifted_regemm!(state, θ₀)
 end
-function init_state!(state::LiftedReGeMMState, m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+function init_state!(state::LiftedReGeMMState, m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProblem}, model, _stops)
     prov = _mixture_lift_setup!(state.pws, prob)
     state.prov = prov; state.n = lift_size(prov); state.table = tabulated_lift(m.lut_points)
     return _seed_lifted_regemm!(state, lift_init(prov, model))

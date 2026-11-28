@@ -99,11 +99,11 @@ end
 # carries none or the scorer is predictive (its Phase-1 score is of the
 # model WITH a covariance, not of `model`); the re-score bumps the epoch,
 # retiring `cs` (unused past this point — the mask is read).
-function init_state!(m::ScoreBcdMethod, prob::ScoredProblem, θ₀::M) where {M}
+function init_state!(m::ScoreBcdMethod, prob::ScoredProblem, θ₀::M, stops) where {M}
     state = ScoreBcdState{M}(Attributed{M, @NamedTuple{cost::Float64}}(θ₀, (; cost = NaN)), NaN, false, Float64[])
-    return init_state!(state, m, prob, θ₀)
+    return init_state!(state, m, prob, θ₀, stops)
 end
-function init_state!(state::ScoreBcdState{M}, ::ScoreBcdMethod, prob::ScoredProblem, θ₀) where {M}
+function init_state!(state::ScoreBcdState{M}, ::ScoreBcdMethod, prob::ScoredProblem, θ₀, _stops) where {M}
     score = _bcd_seed_score(prob.buf, prob.scoring, prob.problem, θ₀, prob.cs)
     state.best = Attributed{M, @NamedTuple{cost::Float64}}(θ₀, (; cost = -Float64(score)))
     state.cur_cost = -Float64(score)

@@ -549,7 +549,7 @@ end
 
 # n_sub ≥ n ⇒ stride 1: the FULL-SET α-fit (letter-faithful Chebrolu);
 # the default n_sub=256 strided subsample is the deployed fast path.
-function update_nuisance!(lh::BarronAdaptiveLikelihood, state::PosteriorIrlsState)
+function update_nuisance!(state::PosteriorIrlsState, lh::BarronAdaptiveLikelihood)
     sq = sq_distances(posterior(state)); n = length(sq)
     stride = max(1, n ÷ lh.n_sub)
     α_ref = shape_parameter(state)
@@ -569,7 +569,7 @@ function update_nuisance!(lh::BarronAdaptiveLikelihood, state::PosteriorIrlsStat
     return nothing
 end
 
-function update_weights!(lh::BarronAdaptiveLikelihood, state::PosteriorIrlsState)
+function update_weights!(state::PosteriorIrlsState, lh::BarronAdaptiveLikelihood)
     pws = posterior(state)
     sq = sq_distances(pws); w = robust_weight(pws)
     sh = _barron_grid_shape(shape_parameter(state)[])

@@ -108,7 +108,7 @@ end
 
 # The state of a run: the problem's provider and lift state (the one reuse policy), the seed's chart, then the
 # seed itself (`_seed_hq!`); a cache's re-seed re-acquires them in place.
-function init_state!(m::ManifoldLiftHQ, problem, model)
+function init_state!(m::ManifoldLiftHQ, problem, model, _stops)
     prov = rows_provider(problem)
     ls = provider_lift_state(prov)
     θ₀ = lift_init(prov, model)
@@ -117,7 +117,7 @@ function init_state!(m::ManifoldLiftHQ, problem, model)
                                                                            m.loss, prov, lift_size(prov), ls, θ₀, M[])
     return _seed_hq!(state, m, θ₀)
 end
-function init_state!(state::ManifoldLiftHQState, m::ManifoldLiftHQ, problem, model)
+function init_state!(state::ManifoldLiftHQState, m::ManifoldLiftHQ, problem, model, _stops)
     prov = rows_provider(problem)
     state.prov = prov; state.n = lift_size(prov); state.ls = provider_lift_state(prov)
     return _seed_hq!(state, m, lift_init(prov, model))
@@ -236,15 +236,14 @@ locally_optimize!(
 # Cheirality-masked points (PnP) are excluded from the θ accumulation and the
 # μ₀ seed extreme; their target-cost entry saturates at the sentinel norm.
 
-# The method is configuration: the target loss, the schedule's entry policy (`entry`), factor and rung budget, and
-# the run's iteration budget the rung lengths are laid out over (`max_iter`: the solve's `StopAfterIteration`, the
-# strategy's `max_iter` that `with_stops` sets).
+# The method is configuration: the target loss and the schedule's entry policy (`entry`), factor and rung budget. The
+# rung lengths are laid out over the run's iteration budget, its stops' (Core's `iteration_budget(stops)`, read by the
+# seed: the method holds no copy).
 struct ManifoldLiftGnc{L <: DeployedLoss} <: AbstractLiftMethod
     loss::L      # c̄² = efficiency_constant²·ŝ² is `sq_loss_width(loss)`, frozen at the consensus anchor
     entry::Float64
     factor::Float64
     budget::Union{ParityBudget, ConvergedBudget}
-    max_iter::Int
 end
 
 mutable struct ManifoldLiftGncState{M, P, S <: LiftState}
@@ -263,24 +262,24 @@ end
 # The seed. Seed residuals → r²_max (over the valid points — PnP's behind-camera sentinel would otherwise blow the
 # entry rung to a vacuous breadth) → μ₀ (Yang–Carlone seed extreme / entry policy) → schedule state; the seed model
 # enters best-tracking at the target loss.
-function init_state!(m::ManifoldLiftGnc, problem, model)
+function init_state!(m::ManifoldLiftGnc, problem, model, stops)
     prov = rows_provider(problem)
     ls = provider_lift_state(prov)
     θ₀ = lift_init(prov, model)
-    st, cost0 = _seed_gnc(m, prov, θ₀)
+    st, cost0 = _seed_gnc(m, prov, θ₀, iteration_budget(stops))
     return ManifoldLiftGncState{typeof(θ₀), typeof(prov), typeof(ls)}(θ₀, cost0, Attributed(θ₀, (; cost = Float64(cost0))),
                                                                      Inf, st, 0, false, prov, lift_size(prov), ls)
 end
-function init_state!(state::ManifoldLiftGncState, m::ManifoldLiftGnc, problem, model)
+function init_state!(state::ManifoldLiftGncState, m::ManifoldLiftGnc, problem, model, stops)
     prov = rows_provider(problem)
     state.prov = prov; state.n = lift_size(prov); state.ls = provider_lift_state(prov)
     θ₀ = lift_init(prov, model)
-    st, cost0 = _seed_gnc(m, prov, θ₀)
+    st, cost0 = _seed_gnc(m, prov, θ₀, iteration_budget(stops))
     state.θ = θ₀; state.cur_cost = cost0; state.best = Attributed(θ₀, (; cost = Float64(cost0))); state.Δθnorm = Inf
     state.st = st; state.band = 0; state.converged = false
     return state
 end
-function _seed_gnc(m::ManifoldLiftGnc, prov, θ₀)
+function _seed_gnc(m::ManifoldLiftGnc, prov, θ₀, max_iter::Int)
     n = lift_size(prov)
     lift_refresh!(prov, θ₀)
     res = lift_residuals(prov); valid = lift_valid(prov)
@@ -291,7 +290,7 @@ function _seed_gnc(m::ManifoldLiftGnc, prov, θ₀)
     end
     μ0 = gnc_entry_mu0(m.loss, r2max, m.entry)
     sched = with_converged_rung(gnc_schedule(m.loss, m.factor), m.budget isa ConvergedBudget)
-    st = schedule_init(sched, μ0, m.max_iter)
+    st = schedule_init(sched, μ0, max_iter)
     return st, lift_cost(m.loss, res, n)
 end
 
@@ -352,6 +351,6 @@ function locally_optimize!(
     )
     # c̄² = efficiency_constant²·ŝ², deployed as a (efficiency_constant, ŝ²) pair.
     loss = lo_loss(lo, cs, scoring, buf)   # GNC: the target width multiple; ŝ² floored at eps() (VGC `loss_at`)
-    alg = BlockCoordinateDescent(ManifoldLiftGnc(loss, lo.entry, lo.factor, lo.budget, lo.max_iter))
+    alg = BlockCoordinateDescent(ManifoldLiftGnc(loss, lo.entry, lo.factor, lo.budget))
     return solve!(lo_cache!(L, RefineProblem(problem, model), alg; stops = StopAfterIteration(lo.max_iter)))
 end
