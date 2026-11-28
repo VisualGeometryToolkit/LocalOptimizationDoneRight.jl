@@ -45,8 +45,8 @@ end
     problem = EssentialProblem(camera, camera, correspondences(first.(matches), last.(matches)))
     msac = MsacScoring(problem; threshold = 2.0)
     ws = RansacWorkspace(problem, msac, StuTuBCD())
-    m = LO.ScoreBcdMethod(msac, ws.lo_ws, ws.buf, 0.0)
-    st = LO.ScoreBcdState(VgtkCore.Attributed(E, (; cost = -1.0)), -1.0, true)
+    m = LO.ScoreBcdMethod(0.0)
+    st = LO.ScoreBcdState(VgtkCore.Attributed(E, (; cost = -1.0)), -1.0, true, Float64[])
     for (code, rule) in ((ReturnCode.Success, NoImprovement), (ReturnCode.MaxIters, IterationCap))
         r = block_coordinate_result(st, m, problem, E, code, 4, rule)
         @test (r.retcode, r.stop_rule) === (code, rule) && r.u === E && r.stats.nsteps == 4

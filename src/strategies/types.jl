@@ -524,61 +524,57 @@ function _barron_logZ_table(truncation_multiple::Float64)
 end
 
 """
-    BarronAdaptiveLikelihood <: AbstractWeightPolicy
+    BarronAdaptiveLikelihood(width2, α_min, truncation_multiple, n_sub) <: AbstractWeightPolicy
 
-Likelihood adapter for [`BarronAdaptive`](@ref). `update_nuisance!` is the
+Weight policy of [`BarronAdaptive`](@ref) on VisualGeometryToolkitEstimation's posterior-weight iteration,
+configuration only: what it moves is its run's state's — the shape α (the state's `shape_parameter`, 2 at the seed)
+and the weights (its `posterior`'s `robust_weight`, over its `sq_distances`). `update_nuisance!` is the
 α-step (Chebrolu Alg. 1 step 1): grid-argmin over α of
 `log Z̃(α) + mean ρ(rᵢ/c; α)` on the (strided) residual subsample.
 `update_weights!` sets the Barron IRLS weights at the current (α, c).
-Only the SHAPE α moves here; the WIDTH is frozen at construction from the
-arm's `(efficiency_constant, ŝ²)` pair (`sq_loss_width`) and is stored as its reciprocal because
+Only the SHAPE α moves here; the WIDTH is frozen by the strategy from the
+arm's `(efficiency_constant, ŝ²)` pair (`sq_loss_width`, `width2`) and is stored as its reciprocal because
 the unit-scale α math divides by it.
 """
-mutable struct BarronAdaptiveLikelihood <: AbstractWeightPolicy
-    rws::PosteriorWeightState
-    n::Int
+struct BarronAdaptiveLikelihood <: AbstractWeightPolicy
     inv_sq_loss_width::Float64    # 1/(efficiency_constant²·ŝ²) — a squared WIDTH, not a variance
-    α::Float64
     α_lo_idx::Int                 # lower bound index into _BARRON_ALPHA_GRID
-    logZ::Vector{Float64}
-    stride::Int
+    logZ::Vector{Float64}         # the normalizer table at the truncation multiple (shared, read only)
+    n_sub::Int                    # the α-fit's subsample size: the stride is n ÷ n_sub (at least 1)
 end
-function BarronAdaptiveLikelihood(
-        rws::PosteriorWeightState, n::Int, width2::Float64,
-        α_min::Float64, truncation_multiple::Float64, n_sub::Int
-    )
-    # n_sub ≥ n ⇒ stride 1: the FULL-SET α-fit (letter-faithful Chebrolu);
-    # the default n_sub=256 strided subsample is the deployed fast path.
+function BarronAdaptiveLikelihood(width2::Float64, α_min::Float64, truncation_multiple::Float64, n_sub::Int)
     lo_idx = findfirst(>=(α_min), _BARRON_ALPHA_GRID)
-    return BarronAdaptiveLikelihood(
-        rws, n, 1.0 / width2, 2.0, lo_idx === nothing ? 1 : lo_idx,
-        _barron_logZ_table(truncation_multiple), max(1, n ÷ n_sub)
-    )
+    return BarronAdaptiveLikelihood(1.0 / width2, lo_idx === nothing ? 1 : lo_idx, _barron_logZ_table(truncation_multiple), n_sub)
 end
 
-function update_nuisance!(lh::BarronAdaptiveLikelihood)
-    rws = lh.rws
-    best = Inf; bestα = lh.α
+# n_sub ≥ n ⇒ stride 1: the FULL-SET α-fit (letter-faithful Chebrolu);
+# the default n_sub=256 strided subsample is the deployed fast path.
+function update_nuisance!(lh::BarronAdaptiveLikelihood, state::PosteriorIrlsState)
+    sq = sq_distances(posterior(state)); n = length(sq)
+    stride = max(1, n ÷ lh.n_sub)
+    α_ref = shape_parameter(state)
+    best = Inf; bestα = α_ref[]
     @inbounds for ai in lh.α_lo_idx:length(_BARRON_ALPHA_GRID)
         α = _BARRON_ALPHA_GRID[ai]
         sh = _barron_grid_shape(α)
         s = 0.0; m = 0
-        for i in 1:lh.stride:lh.n
-            s += VgtkCore.ρ(sh, sq_distances(rws)[i] * lh.inv_sq_loss_width, 1.0)
+        for i in 1:stride:n
+            s += VgtkCore.ρ(sh, sq[i] * lh.inv_sq_loss_width, 1.0)
             m += 1
         end
         L = lh.logZ[ai] + 0.5 * s / m                 # unit loss = ½ρ (facet B)
         L < best && (best = L; bestα = α)
     end
-    lh.α = bestα
+    α_ref[] = bestα
     return nothing
 end
 
-function update_weights!(lh::BarronAdaptiveLikelihood)
-    rws = lh.rws
-    sh = _barron_grid_shape(lh.α)
-    @inbounds for i in 1:lh.n
-        robust_weight(rws)[i] = weight(sh, sq_distances(rws)[i] * lh.inv_sq_loss_width, 1.0)
+function update_weights!(lh::BarronAdaptiveLikelihood, state::PosteriorIrlsState)
+    pws = posterior(state)
+    sq = sq_distances(pws); w = robust_weight(pws)
+    sh = _barron_grid_shape(shape_parameter(state)[])
+    @inbounds for i in 1:length(sq)
+        w[i] = weight(sh, sq[i] * lh.inv_sq_loss_width, 1.0)
     end
     return nothing
 end

@@ -32,7 +32,7 @@ using VisualGeometryToolkitCore: AbstractScoring, BarronShape, CameraModel, Esse
     scale_s2, score_model!, sq_loss_width, ReturnCode, IncrementSize, LadderConverged, NoImprovement,
     LeftBasin, IterationCap, RefineProblem, solve
 using VisualGeometryToolkitCore.Synthetic: projective_distance, sample_twoview_scene
-using VisualGeometryToolkitEstimation: EssentialProblem, RansacWorkspace, LocalOptimization
+using VisualGeometryToolkitEstimation: VisualGeometryToolkitEstimation, EssentialProblem, RansacWorkspace, LocalOptimization
 using VisualGeometryToolkitCore: Irls
 using LocalOptimizationDoneRight
 
@@ -171,12 +171,15 @@ end
     ig = VgtkCore.IGPrior(3.0, 2.0)
     @test ig != VgtkCore.JeffreysPrior()
     sc = PriorScoring(stu, ig)
+    # the seed of the lift's state (the cache `init` builds on the run's data, a ScoredProblem; its state read with `solver_state`)
+    seeded_pws(ws, cs, sc) = VgtkCore.solver_state(VgtkCore.init(
+        VgtkCore.RefineProblem(VisualGeometryToolkitEstimation.ScoredProblem(problem, cs, ws.buf, sc, ws.lo_ws.refine), seed),
+        VgtkCore.BlockCoordinateDescent(LocalOptimizationDoneRight.LiftedMixtureMethod(1.0e-9, 1, 64, 1.0));
+        stops = VgtkCore.StopAfterIteration(1))).pws
     ws, cs = scored_consensus(StuTuHQTabulated(), problem, sc, seed)
-    _, pws = LocalOptimizationDoneRight._mixture_lift_setup(ws.lo_ws, problem, seed, cs, ws.buf, sc)
-    @test pws.prior == ig
+    @test seeded_pws(ws, cs, sc).prior == ig
     ws, cs = scored_consensus(StuTuHQTabulated(), problem, stu, seed)
-    _, pws = LocalOptimizationDoneRight._mixture_lift_setup(ws.lo_ws, problem, seed, cs, ws.buf, stu)
-    @test pws.prior == VgtkCore.JeffreysPrior()          # a scorer without a prior: Jeffreys, as before
+    @test seeded_pws(ws, cs, stu).prior == VgtkCore.JeffreysPrior()          # a scorer without a prior: Jeffreys, as before
 end
 
 # The §14 record of the arms on the scene: the record of the criterion that fired (test_lo_contract.jl), which the

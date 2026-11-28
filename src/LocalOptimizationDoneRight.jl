@@ -48,7 +48,7 @@ using VisualGeometryToolkitCore: VisualGeometryToolkitCore, AbstractOptimization
     outlier_halfwidth, score_model!, loss_at, width_scale_interface, lo_estimate, Attributed,
     keep_best, StoppingCriterion, PosteriorWeightState, reset_posterior!, StudentTMixture, posterior_weight,
     posterior_weight_derivative, mixture_nll, s_hat_sq, square_distances!, update_scale!, update_inlier_prior!,
-    sq_distances, robust_weight, truncated_log_normalizer, data_size,
+    sq_distances, robust_weight, inlier_weight, truncated_log_normalizer, data_size, solver_state,
     refine!, JeffreysPrior, SquaredScale, ScaleMAP, EstimationProblem, solve, AbstractEstimationAlgorithm, RefineKind, weighted_sq, ReturnCode,
     IncrementSize, LadderConverged, LeftBasin, toml_default, parse_defaults, ConfigVersions, ConfigMigration, RowsWorkspace, task_buffers, rows_provider, lift_init, lift_refresh!, lift_jacobian!,
     lift_retract, lift_model, lift_valid, lift_rows, lift_residuals, lift_size,
@@ -57,7 +57,7 @@ using VisualGeometryToolkitCore: VisualGeometryToolkitCore, AbstractOptimization
     FixedS2, LossWidth, OutlierHalfwidth, TLSShape, EuclideanMap, Vec3, cheiral_pose_fast, deploy, loss_width,
     loss_width_to_outlier_halfwidth, codimension, mahalanobis_distances!, with_width, init, solve!, reinit!
 # The contract verbs this package adds methods to.
-import VisualGeometryToolkitCore: locally_optimize!, update_model!, update_residuals!, post_iteration!,
+import VisualGeometryToolkitCore: locally_optimize!, init_state!, update_model!, update_residuals!, post_iteration!,
     update_nuisance!, update_weights!, stopping_criterion, stop_reason, current_cost,
     current_s2, block_coordinate_result,
     lift_wmax, lift_conjugate, lift_zblock   # the tabulated lift answers the loss's lift facet
@@ -66,7 +66,8 @@ import VisualGeometryToolkitCore: locally_optimize!, update_model!, update_resid
 using VisualGeometryToolkitCore: Irls, LOSS_TAGS, lo_loss, strategy_loss, lo_width_value, lo_construct
 using VisualGeometryToolkitEstimation: VisualGeometryToolkitEstimation, LoBuffers, MinimalSolveProblem,
     BoundedProblem, EssentialProblem, PosteriorLikelihood, StopWhenNoImprovement,
-    posterior_irls!, consensus_posterior, required_outlier_halfwidth, RelativePoseProblem
+    posterior_irls!, consensus_posterior, required_outlier_halfwidth, RelativePoseProblem,
+    ScoredProblem, lo_cache!, PosteriorIrlsState, posterior, shape_parameter   # the run's data, its kept cache, the posterior IRLS state's readings
 using VisualGeometryToolkitCore: ConsensusScale   # the consensus set's scale ŝ² (Core's estimator)
 
 include("config_defaults.jl")          # configs/default.toml → `_DEFAULTS_OF_RECORD`, `_config_default`

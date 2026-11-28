@@ -16,7 +16,7 @@ function locally_optimize!(
         L::LoBuffers, lo::StudentTUniform, problem, model,
         cs::ConsensusSet, buf::ScoreBuffers, scoring
     )
-    return posterior_irls!(PosteriorLikelihood, L, problem, model, cs, buf, scoring,
+    return posterior_irls!(PosteriorLikelihood(), L, problem, model, cs, buf, scoring,
                            required_outlier_halfwidth(scoring); max_iter = lo.max_iter)
 end
 
@@ -36,11 +36,9 @@ function locally_optimize!(
     # A genuine (efficiency_constant, ŝ²) pair kept apart until the one
     # multiplication that needs them both; what lands in the likelihood is a
     # squared WIDTH. Only the SHAPE α moves in this arm.
-    width2 = _barron_sq_width(lo, cs, scoring, buf)
-    return posterior_irls!(L, problem, model, cs, buf, scoring, something(outlier_halfwidth(scoring), 1.0);
-                           max_iter = lo.max_iter) do rws, n
-        BarronAdaptiveLikelihood(rws, n, width2, lo.α_min, lo.truncation_multiple, lo.n_sub)
-    end
+    lh = BarronAdaptiveLikelihood(_barron_sq_width(lo, cs, scoring, buf), lo.α_min, lo.truncation_multiple, lo.n_sub)
+    return posterior_irls!(lh, L, problem, model, cs, buf, scoring, something(outlier_halfwidth(scoring), 1.0);
+                           max_iter = lo.max_iter)
 end
 
 # =============================================================================
@@ -56,23 +54,16 @@ other score terms fixed) with a **partition step** that re-runs the scorer
 (`score_model!`) at the refit pose (the exact `argmax_I S`). Both steps are
 non-decreasing in S; the loop stops as soon as a score fails to improve the
 incumbent by more than `lo.tol`. The buffers are left reflecting the last score
-— Phase 3 re-scores the returned model from a clean score.
+— Phase 3 re-scores the returned model from a clean score. The run is the workspace's kept block-coordinate cache
+(VisualGeometryToolkitEstimation's `lo_cache!`) on the run's data (its `ScoredProblem`).
 """
 function locally_optimize!(
-        L::LoBuffers, lo::StuTuBCD, problem, model::M,
+        L::LoBuffers, lo::StuTuBCD, problem, model,
         cs::ConsensusSet, buf::ScoreBuffers, scoring
-    ) where {M}
-    # The incumbent score: the evaluation `cs` came from (VGC
-    # `consensus_score`; K+ O7) — the buffers hold its mask and residuals for
-    # the first model block. In the RANSAC loop that is Phase 1's score, whose
-    # minimal-sample points score as exact fits. Re-scored only when `cs`
-    # carries none or the scorer is predictive (its Phase-1 score is of the
-    # model WITH a covariance, not of `model`); the re-score bumps the epoch,
-    # retiring `cs` (unused past this point — the mask is read).
-    score = _bcd_seed_score(buf, scoring, problem, model, cs)
-    method = ScoreBcdMethod(scoring, L, buf, lo.tol)
-    state = reused_state(ScoreBcdState{M}, (Attributed{M, @NamedTuple{cost::Float64}}(model, (; cost = -Float64(score))), -Float64(score), false))
-    return solve(RefineProblem(problem, model, state), BlockCoordinateDescent(method); stops = StopAfterIteration(lo.max_iter))
+    )
+    c = lo_cache!(L, RefineProblem(ScoredProblem(problem, cs, buf, scoring, L.refine), model),
+                  BlockCoordinateDescent(ScoreBcdMethod(lo.tol)); stops = StopAfterIteration(lo.max_iter))
+    return solve!(c)
 end
 
 function _bcd_seed_score(buf, scoring, problem, model, cs::ConsensusSet)
@@ -83,15 +74,14 @@ function _bcd_seed_score(buf, scoring, problem, model, cs::ConsensusSet)
 end
 
 # StuTuBCD on VGC's loop. The model block is the hard-inlier least squares on
-# the current consensus set (weights = the last score's 0/1 mask, in the n-sized
-# posterior scratch); the residuals block is the scorer itself at the refit,
+# the current consensus set (weights = the last score's 0/1 mask, in the state's
+# n-sized weight buffer); the residuals block is the scorer itself at the refit,
 # which also moves the set. The incumbent carries the NEGATED score, so ascent
 # on S is descent on its cost. A failed refit (underdetermined set, singular
 # normal equations) is the loop's `(Failure, NonFinite)` exit and keeps the incumbent.
-struct ScoreBcdMethod{S, L <: LoBuffers, B <: ScoreBuffers} <: AbstractBlockCoordinateMethod
-    scoring::S
-    lo_ws::L
-    buf::B
+# The method is configuration (the gain `tol`); the run's data — the family problem, the consensus set and score
+# buffers, the scorer, the refit workspace — are its `ScoredProblem`; the state owns the weight buffer.
+struct ScoreBcdMethod <: AbstractBlockCoordinateMethod
     tol::Float64     # the minimum score gain an iteration must make
 end
 
@@ -99,18 +89,39 @@ mutable struct ScoreBcdState{M}
     best::Attributed{M, @NamedTuple{cost::Float64}}   # cost = −S
     cur_cost::Float64    # −S at the last refit
     improved::Bool       # the last iteration raised S by more than `tol`
+    w::Vector{Float64}   # the model block's 0/1 weights (the mask), the data size long
 end
 
-function update_model!(::ScoreBcdState, method::ScoreBcdMethod, problem, θ)
-    buf = method.buf; w = method.lo_ws.posterior_w
-    @inbounds for i in 1:data_size(problem)
+# The seed: the incumbent score, the evaluation `cs` came from (VGC
+# `consensus_score`; K+ O7) — the buffers hold its mask and residuals for
+# the first model block. In the RANSAC loop that is Phase 1's score, whose
+# minimal-sample points score as exact fits. Re-scored only when `cs`
+# carries none or the scorer is predictive (its Phase-1 score is of the
+# model WITH a covariance, not of `model`); the re-score bumps the epoch,
+# retiring `cs` (unused past this point — the mask is read).
+function init_state!(m::ScoreBcdMethod, prob::ScoredProblem, θ₀::M) where {M}
+    state = ScoreBcdState{M}(Attributed{M, @NamedTuple{cost::Float64}}(θ₀, (; cost = NaN)), NaN, false, Float64[])
+    return init_state!(state, m, prob, θ₀)
+end
+function init_state!(state::ScoreBcdState{M}, ::ScoreBcdMethod, prob::ScoredProblem, θ₀) where {M}
+    score = _bcd_seed_score(prob.buf, prob.scoring, prob.problem, θ₀, prob.cs)
+    state.best = Attributed{M, @NamedTuple{cost::Float64}}(θ₀, (; cost = -Float64(score)))
+    state.cur_cost = -Float64(score)
+    state.improved = false
+    resize!(state.w, data_size(prob.problem))
+    return state
+end
+
+function update_model!(state::ScoreBcdState, ::ScoreBcdMethod, prob::ScoredProblem, θ)
+    buf = prob.buf; w = state.w
+    @inbounds for i in 1:data_size(prob.problem)
         w[i] = buf.mask[i] ? 1.0 : 0.0
     end
-    return refine!(method.lo_ws.refine, problem, θ, w)
+    return refine!(prob.refine, prob.problem, θ, w)
 end
 
-function update_residuals!(state::ScoreBcdState, method::ScoreBcdMethod, problem, θ)
-    score, _ = score_model!(method.buf, method.scoring, problem, θ)
+function update_residuals!(state::ScoreBcdState, ::ScoreBcdMethod, prob::ScoredProblem, θ)
+    score, _ = score_model!(prob.buf, prob.scoring, prob.problem, θ)
     state.cur_cost = -Float64(score)
     return nothing
 end

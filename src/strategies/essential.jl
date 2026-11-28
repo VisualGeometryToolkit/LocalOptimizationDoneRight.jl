@@ -33,21 +33,19 @@
 # `post_iteration!` comparison mixed values from different objectives (iterations
 # after a scale shrink got an automatic discount, after a growth a penalty,
 # independent of pose quality; the "best" was not the argmin of any single
-# objective). Fix: the likelihood RECORDS every visited chart (`traj`, pushed by
+# objective). Fix: the likelihood RECORDS every visited chart in its run's state (`traj`, pushed by
 # update_nuisance! before it moves the width) and `locally_optimize!` re-scores seed +
 # trajectory at the FINAL converged loss width, returning the argmin of that one
 # fixed objective (`_ecm_final_scale_incumbent`). The moving-objective
 # `post_iteration!` incumbent is DISCARDED for the ECM arm; the fixed-scale arms
 # (FrozenNuisance) are untouched (their tracked objective never moves). Cost:
 # ≤ max_iter extra residual evaluations at selection time.
-struct WelschEcmScale{St, Prov, M} <: AbstractWeightPolicy
-    state::St; prov::Prov
-    traj::Vector{M}          # visited iterates (the D2 candidate store)
-end
-WelschEcmScale(state, prov) = WelschEcmScale(state, prov, typeof(state.θ)[])
-function update_nuisance!(lh::WelschEcmScale)
-    s = lh.state; res = lift_residuals(lh.prov); n = lift_size(lh.prov)
-    push!(lh.traj, s.θ)                              # record the iterate BEFORE the scale moves
+# The policy is configuration: the loss it moves and the visited charts (the D2 candidate store) are the run's
+# state's (`ManifoldLiftHQState`'s `loss` and `traj`).
+struct WelschEcmScale <: AbstractWeightPolicy end
+function update_nuisance!(::WelschEcmScale, s::ManifoldLiftHQState)
+    res = lift_residuals(s.prov); n = lift_size(s.prov)
+    push!(s.traj, s.θ)                               # record the iterate BEFORE the scale moves
     sωr2 = 0.0; sω = 0.0
     @inbounds for i in 1:n
         ri = res[i]; ω = lift_weight(s.loss, ri * ri)    # the loss's own IRLS weight
@@ -58,15 +56,15 @@ function update_nuisance!(lh::WelschEcmScale)
     sω > 0 && (s.loss = rescale(s.loss, solve(EstimationProblem(SquaredScale, (; rss = sωr2, dof = sω)), ScaleMAP(JeffreysPrior())).u))
     return nothing
 end
-update_weights!(::WelschEcmScale) = nothing          # closed-form Welsch: no table
-current_s2(lh::WelschEcmScale) = scale_s2(lh.state.loss)   # the ECM scale (VGC `Recorded`)
+update_weights!(::WelschEcmScale, ::ManifoldLiftHQState) = nothing          # closed-form Welsch: no table
+current_s2(::WelschEcmScale, s::ManifoldLiftHQState) = scale_s2(s.loss)   # the ECM scale (VGC `Recorded`)
 
 # Convexified-Newton lift (Zach & Bourmaud 2018): same fixed-scale setup as the GN
 # HQ{WelschShape}, but the joint system's z-block is the convexified Newton one
 # (VGC `WelschConvexNewton`). A/B partner for the GN lift in the LO ablation.
-locally_optimize!(::LoBuffers, lo::WelschHQNewton, problem::EssentialProblem, model::EssentialMat,
+locally_optimize!(L::LoBuffers, lo::WelschHQNewton, problem::EssentialProblem, model::EssentialMat,
                   cs::ConsensusSet, buf::ScoreBuffers, scoring) =
-    _fixed_shape_hq!(lo, problem, model, cs, buf, scoring)   # the fixed-shape arms' body (lift/lifts.jl)
+    _fixed_shape_hq!(L, lo, problem, model, cs, buf, scoring)   # the fixed-shape arms' body (lift/lifts.jl)
 
 # D2 selector: re-score seed + every visited iterate under ONE fixed objective
 # — the lift cost at the FINAL converged loss — and return its argmin.
@@ -81,22 +79,21 @@ function _ecm_final_scale_incumbent(prov, θ₀, traj::Vector, final_loss::Deplo
 end
 
 function locally_optimize!(
-        ::LoBuffers, lo::WelschHQEcm, problem::EssentialProblem, model::EssentialMat,
+        L::LoBuffers, lo::WelschHQEcm, problem::EssentialProblem, model::EssentialMat,
         cs::ConsensusSet, buf::ScoreBuffers, scoring
     )
     # Self-scaling: the consensus scale is the ECM's initial ŝ² (floored at eps),
     # through VGC's `loss_at` at the arm's one width mode, `EfficiencyConstant`.
     loss = loss_at(lo, WelschShape(), cs, scoring, buf)
-    prov = rows_provider(problem)
-    method = ManifoldLiftHQ(prov, lift_size(prov), loss, lo.μ)
-    θ₀ = lift_init(prov, model)                  # the seed (included in the candidate set)
-    state = _init_manifold_hq(method, θ₀, FlatStart())
-    lh = WelschEcmScale(state, prov)
-    res = solve(RefineProblem(problem, model, state), BlockCoordinateDescent(method; likelihood = lh); stops = StopAfterIteration(lo.max_iter))
+    alg = BlockCoordinateDescent(ManifoldLiftHQ(loss, lo.μ, JointGaussNewton(), FlatStart()); likelihood = WelschEcmScale())
+    c = lo_cache!(L, RefineProblem(problem, model), alg; stops = StopAfterIteration(lo.max_iter))
+    res = solve!(c)
     # D2: the ECM run's incumbent is selected at the FINAL converged scale —
-    # one fixed objective for every candidate (see WelschEcmScale header).
-    best = _ecm_final_scale_incumbent(prov, θ₀, lh.traj, state.loss)
-    return lo_estimate(lift_model(prov, best), res.retcode, res.stop_rule; iterations = res.stats.nsteps)   # the inner lift's record
+    # one fixed objective for every candidate (see WelschEcmScale header): the seed (`seed`) and the visited charts
+    # (`traj`), the run's state's.
+    st = solver_state(c)
+    best = _ecm_final_scale_incumbent(st.prov, st.seed, st.traj, st.loss)
+    return lo_estimate(lift_model(st.prov, best), res.retcode, res.stop_rule; iterations = res.stats.nsteps)   # the inner lift's record
 end
 
 # =============================================================================
@@ -120,21 +117,25 @@ end
 # (`tabulate!(tab, StudentTMixture(pws))`) are all VisualGeometryToolkitCore's; nothing of the
 # mixture's math is restated here.
 
-# The setup both mixture arms' dispatch shares: E's lift provider and a fresh ECM
-# state at the consensus set's (ν, ŝ², π), from the one posterior seeding
-# (VisualGeometryToolkitEstimation's `consensus_posterior`).
-function _mixture_lift_setup(L::LoBuffers, problem::EssentialProblem, model, cs::ConsensusSet, buf::ScoreBuffers, scoring)
+# The setup both mixture arms' seed shares, on the run's data (a `ScoredProblem` of E): the ECM state at the
+# consensus set's (ν, ŝ², π) on the state's own posterior `pws` (its buffers at the data size), from the one
+# posterior seeding (VisualGeometryToolkitEstimation's `consensus_posterior`), and E's lift provider.
+function _mixture_lift_setup!(pws::PosteriorWeightState, prob::ScoredProblem{<:EssentialProblem})
+    (; problem, cs, buf, scoring) = prob
     n = data_size(problem)
     a = required_outlier_halfwidth(scoring)
-    rws = consensus_posterior(L, problem, cs, buf, scoring, a)
+    resize!(robust_weight(pws), n); resize!(inlier_weight(pws), n); resize!(sq_distances(pws), n)
+    rws = consensus_posterior(pws, problem, cs, buf, scoring, a)
     prov = rows_provider(problem)
-    # The ECM state at the seed's (ν, ŝ², π), on the workspace's posterior
-    # state itself: the seed's ν, ŝ², outlier support, codimension and scale
+    # The ECM state at the seed's (ν, ŝ², π), on the state's posterior
+    # itself: the seed's ν, ŝ², outlier support, codimension and scale
     # prior kept (VGC's `reset_posterior!` keeps every keyword left out), and
     # only the inlier prior re-seeded at the consensus set's fraction (clamped).
-    pws = reset_posterior!(rws; inlier_prior = inlier_count(cs) / n)
-    return prov, pws
+    reset_posterior!(rws; inlier_prior = inlier_count(cs) / n)
+    return prov
 end
+# A posterior with empty buffers, the setup's to size and seed.
+_empty_posterior() = PosteriorWeightState(Float64[], Float64[], Float64[], NaN, NaN, NaN, 1, JeffreysPrior())
 
 # The seed both mixture arms' init shares: residuals at θ₀ and their mixture NLL
 # (the returned seed level), then the first ECM from those residuals and the κ²
@@ -190,57 +191,76 @@ end
 # `update_weights!` (the regularizer the next solve consumes); best-tracking is
 # `post_iteration!`; the non-monotone, patience-tolerant stop is its
 # `stopping_criterion`.
-# The z's are solver-internal state, co-optimized inside `update_model!`.
-struct LiftedMixtureMethod{Prov, S <: LiftState} <: JointLiftMethod
-    prov::Prov
-    n::Int
+# The z's are solver-internal state, co-optimized inside `update_model!`. The method is configuration (μ, the
+# patience, the table's size and γ); the run's state holds the provider, the lift's own state (z and the reduced
+# system), the ECM state and the κ² table.
+struct LiftedMixtureMethod <: JointLiftMethod
     μ::Float64; patience::Int
-    table::TabulatedLift            # the κ² table (γ inside)
-    pws::PosteriorWeightState       # the ECM state: ν (fixed), ŝ², π and E-step buffers
-    ls::S                           # the lift's own state (z and the reduced system)
+    lut_points::Int; γ::Float64     # the κ² table's size and lifting-regularizer strength
 end
-LiftedMixtureMethod(prov, n::Int, μ::Float64, patience::Int, table::TabulatedLift, pws::PosteriorWeightState) =
-    _with_lift_state(LiftedMixtureMethod, prov, n, μ, patience, table, pws)
 
 # `cur_cost` is the TRUE mixture NLL at `θ`; `seed_nll` the leave-basin cap.
-mutable struct LiftedMixtureState{M}
+mutable struct LiftedMixtureState{M, P, S <: LiftState}
     θ::M
     seed_nll::Float64; cur_cost::Float64
     best::Attributed{M, @NamedTuple{cost::Float64}}
     no_improve::Int; built::Bool; Δθnorm::Float64
+    prov::P
+    n::Int
+    ls::S                           # the lift's own state (z and the reduced system)
+    pws::PosteriorWeightState       # the ECM state: ν (fixed), ŝ², π and E-step buffers
+    table::TabulatedLift            # the κ² table (γ inside; the one reuse policy's)
 end
 
-struct LiftedMixtureLikelihood{St, Me} <: NormalizedWeightPolicy
-    state::St; method::Me
-end
+# The policy is configuration: the ECM state and the table it moves are the run's state's.
+struct LiftedMixtureLikelihood <: NormalizedWeightPolicy end
 
 # The table at the current ECM parameters, warm-started off the previous one
 # once one exists.
-function _mixture_tabulate!(state::LiftedMixtureState, method::LiftedMixtureMethod)
-    tabulate!(method.table, StudentTMixture(method.pws); warm = state.built)
+function _mixture_tabulate!(state::LiftedMixtureState)
+    tabulate!(state.table, StudentTMixture(state.pws); warm = state.built)
     state.built = true
     return nothing
 end
 
-# The seed state (`_init_lifted_mixture`): the flat z₀ (VGC's), then the shared mixture seed — the
-# seed-NLL cap level and the FIRST ECM + table from the seed residuals.
-function _init_lifted_mixture(method::LiftedMixtureMethod, θ₀)
-    prov = method.prov; n = method.n
-    _seed_lift_z!(method.ls, method.table, lift_residuals(prov), n, FlatStart())
-    seed_nll = _seed_mixture!(prov, method.pws, method.table, θ₀, n)
-    return reused_state(LiftedMixtureState{typeof(θ₀)}, (θ₀, seed_nll, seed_nll, Attributed(θ₀, (; cost = Float64(seed_nll))), 0, true, Inf))
+# The seed state: the ECM state at the consensus set (`_mixture_lift_setup!`), the table and the lift state, the
+# flat z₀ (VGC's), then the shared mixture seed — the seed-NLL cap level and the FIRST ECM + table from the seed
+# residuals.
+function init_state!(m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+    pws = _empty_posterior()
+    prov = _mixture_lift_setup!(pws, prob)
+    θ₀ = lift_init(prov, model)
+    ls = provider_lift_state(prov)
+    state = LiftedMixtureState{typeof(θ₀), typeof(prov), typeof(ls)}(θ₀, NaN, NaN, Attributed(θ₀, (; cost = NaN)), 0, true,
+                                                                     Inf, prov, lift_size(prov), ls, pws,
+                                                                     tabulated_lift(m.lut_points; γ = m.γ))
+    return _seed_lifted_mixture!(state, θ₀)
+end
+function init_state!(state::LiftedMixtureState, m::LiftedMixtureMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+    prov = _mixture_lift_setup!(state.pws, prob)
+    state.prov = prov; state.n = lift_size(prov)
+    state.table = tabulated_lift(m.lut_points; γ = m.γ); state.ls = provider_lift_state(prov)
+    return _seed_lifted_mixture!(state, lift_init(prov, model))
+end
+function _seed_lifted_mixture!(state::LiftedMixtureState, θ₀)
+    prov = state.prov; n = state.n
+    _seed_lift_z!(state.ls, state.table, lift_residuals(prov), n, FlatStart())
+    seed_nll = _seed_mixture!(prov, state.pws, state.table, θ₀, n)
+    state.θ = θ₀; state.seed_nll = seed_nll; state.cur_cost = seed_nll
+    state.best = Attributed(θ₀, (; cost = Float64(seed_nll))); state.no_improve = 0; state.built = true; state.Δθnorm = Inf
+    return state
 end
 
 # The model block is THE joint-(θ,z) lift update (`update_model!` on
 # `JointLiftMethod`, lift/lifts.jl): one undamped joint
 # Gauss-Newton move, Δz Schur-eliminated, with the κ² table as the loss (its
 # z-block and its w̄ window) under the plain Gauss-Newton z-block.
-_lift_loss(_state, method::LiftedMixtureMethod) = method.table
+_lift_loss(state::LiftedMixtureState, ::LiftedMixtureMethod) = state.table
 _lift_zblock(::LiftedMixtureMethod) = JointGaussNewton()
 
 # Likelihood (scale/weight model): ECM scale (`update_nuisance!`, shared with
 # ReGeMM below), then the κ² regularizer table.
-update_weights!(lh::LiftedMixtureLikelihood) = _mixture_tabulate!(lh.state, lh.method)
+update_weights!(::LiftedMixtureLikelihood, state::LiftedMixtureState) = _mixture_tabulate!(state)
 
 # Best-track the incumbent on ANY drop in the true objective; count flat iters.
 function post_iteration!(state::LiftedMixtureState, method::LiftedMixtureMethod, prob, θ, iter)
@@ -273,12 +293,9 @@ function locally_optimize!(
         L::LoBuffers, lo::StuTuHQTabulated, problem::EssentialProblem,
         model::EssentialMat, cs::ConsensusSet, buf::ScoreBuffers, scoring
     )
-    prov, pws = _mixture_lift_setup(L, problem, model, cs, buf, scoring)
-    n = lift_size(prov)
-    method = LiftedMixtureMethod(prov, n, lo.μ, lo.patience, tabulated_lift(lo.lut_points; γ = lo.γ), pws)
-    state = _init_lifted_mixture(method, lift_init(prov, model))
-    lh = LiftedMixtureLikelihood(state, method)
-    return solve(RefineProblem(problem, model, state), BlockCoordinateDescent(method; likelihood = lh); stops = StopAfterIteration(lo.max_iter))
+    alg = BlockCoordinateDescent(LiftedMixtureMethod(lo.μ, lo.patience, lo.lut_points, lo.γ); likelihood = LiftedMixtureLikelihood())
+    return solve!(lo_cache!(L, RefineProblem(ScoredProblem(problem, cs, buf, scoring, L.refine), model), alg;
+                            stops = StopAfterIteration(lo.max_iter)))
 end
 
 # =============================================================================
@@ -336,26 +353,29 @@ end
 # `update_nuisance!`, the κ² re-tabulation its `update_weights!`. Weights `w`
 # persist across rounds (u⁽⁰⁾=1 smooth init). Runs the full round budget
 # (no stopping criterion of its own: VGC's default `StopNever`), best-tracking
-# the true mixture NLL.
-struct LiftedReGeMMMethod{Prov} <: AbstractLiftMethod
-    prov::Prov
-    n::Int
+# the true mixture NLL. The method is configuration (η, the table's size); the run's state holds the provider, the
+# ECM state, the κ² table and the graduated weights.
+struct LiftedReGeMMMethod <: AbstractLiftMethod
     η::Float64
-    scale_interface::Union{SelfScaling, ConsensusAnchored}   # SelfScaling: the ECM (ŝ², π) per round
-    table::TabulatedLift
-    pws::PosteriorWeightState       # the ECM state: ν (fixed), ŝ², π and E-step buffers
-    w::Vector{Float64}              # the graduated weights (length n)
+    lut_points::Int
 end
 
 # `cur_cost` is the TRUE mixture NLL at `θ`, the best-tracked objective.
-mutable struct LiftedReGeMMState{M}
+mutable struct LiftedReGeMMState{M, P}
     θ::M
     cur_cost::Float64
     best::Attributed{M, @NamedTuple{cost::Float64}}
+    prov::P
+    n::Int
+    pws::PosteriorWeightState       # the ECM state: ν (fixed), ŝ², π and E-step buffers
+    table::TabulatedLift
+    w::Vector{Float64}              # the graduated weights (length n)
 end
 
-struct LiftedReGeMMLikelihood{St, Me} <: NormalizedWeightPolicy
-    state::St; method::Me
+# The policy is configuration: its scale interface (SelfScaling: the ECM (ŝ², π) per round; ConsensusAnchored:
+# held at the consensus set's); the ECM state and the table it moves are the run's state's.
+struct LiftedReGeMMLikelihood <: NormalizedWeightPolicy
+    scale_interface::Union{SelfScaling, ConsensusAnchored}
 end
 
 # Both mixture arms: the TRUE mixture NLL is the tracked objective (the
@@ -363,37 +383,54 @@ end
 # (ŝ², π) from the current residuals is the nuisance block — unless the ReGeMM
 # arm freezes the scale (the fixed-scale consistent refiner).
 const _MixtureLiftMethod = Union{LiftedMixtureMethod, LiftedReGeMMMethod}
-_lift_objective(_state, method::_MixtureLiftMethod, r) = mixture_nll(method.pws, r, method.n)
-_adapts_scale(::LiftedMixtureMethod) = true
-_adapts_scale(method::LiftedReGeMMMethod) = method.scale_interface isa SelfScaling
-function update_nuisance!(lh::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood})
-    m = lh.method
-    if _adapts_scale(m)   # one ECM cycle at fixed ν: Core's four updates in order
-        square_distances!(sq_distances(m.pws), lift_residuals(m.prov), m.n)
-        update_weights!(m.pws, m.n); update_scale!(m.pws, m.n); update_inlier_prior!(m.pws, m.n)
+const _MixtureLiftState = Union{LiftedMixtureState, LiftedReGeMMState}
+_lift_objective(state, ::_MixtureLiftMethod, r) = mixture_nll(state.pws, r, state.n)
+_adapts_scale(::LiftedMixtureLikelihood) = true
+_adapts_scale(lh::LiftedReGeMMLikelihood) = lh.scale_interface isa SelfScaling
+function update_nuisance!(lh::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood}, s::_MixtureLiftState)
+    if _adapts_scale(lh)   # one ECM cycle at fixed ν: Core's four updates in order
+        square_distances!(sq_distances(s.pws), lift_residuals(s.prov), s.n)
+        update_weights!(s.pws, s.n); update_scale!(s.pws, s.n); update_inlier_prior!(s.pws, s.n)
     end
     return nothing
 end
-update_weights!(lh::LiftedReGeMMLikelihood) = (tabulate!(lh.method.table, StudentTMixture(lh.method.pws)); nothing)
-current_s2(lh::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood}) = s_hat_sq(lh.method.pws)   # the ECM ŝ² (VGC `Recorded`)
+update_weights!(::LiftedReGeMMLikelihood, s::LiftedReGeMMState) = (tabulate!(s.table, StudentTMixture(s.pws)); nothing)
+current_s2(::Union{LiftedMixtureLikelihood, LiftedReGeMMLikelihood}, s::_MixtureLiftState) = s_hat_sq(s.pws)   # the ECM ŝ² (VGC `Recorded`)
 
-function _init_lifted_regemm(method::LiftedReGeMMMethod, θ₀)
-    prov = method.prov; n = method.n; pws = method.pws; tab = method.table
+# The seed state: the ECM state at the consensus set (`_mixture_lift_setup!`), the table, then u⁽⁰⁾ and the shared
+# mixture seed.
+function init_state!(m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+    pws = _empty_posterior()
+    prov = _mixture_lift_setup!(pws, prob)
+    θ₀ = lift_init(prov, model)
+    state = LiftedReGeMMState{typeof(θ₀), typeof(prov)}(θ₀, NaN, Attributed(θ₀, (; cost = NaN)), prov, lift_size(prov), pws,
+                                                        tabulated_lift(m.lut_points), Float64[])
+    return _seed_lifted_regemm!(state, θ₀)
+end
+function init_state!(state::LiftedReGeMMState, m::LiftedReGeMMMethod, prob::ScoredProblem{<:EssentialProblem}, model)
+    prov = _mixture_lift_setup!(state.pws, prob)
+    state.prov = prov; state.n = lift_size(prov); state.table = tabulated_lift(m.lut_points)
+    return _seed_lifted_regemm!(state, lift_init(prov, model))
+end
+function _seed_lifted_regemm!(state::LiftedReGeMMState, θ₀)
+    prov = state.prov; n = state.n; pws = state.pws; tab = state.table
+    w = resize!(state.w, n)
     # u⁽⁰⁾ = 1 (smooth/all-inlier): the top of the seed-parameter table.
     tabulate!(tab, StudentTMixture(pws))
     whi = last(lift_raw_window(tab))
     @inbounds for i in 1:n
-        method.w[i] = whi
+        w[i] = whi
     end
     # The shared mixture seed (faithful to the standalone round-1 ordering).
     seed_nll = _seed_mixture!(prov, pws, tab, θ₀, n)
-    return reused_state(LiftedReGeMMState{typeof(θ₀)}, (θ₀, seed_nll, Attributed(θ₀, (; cost = Float64(seed_nll)))))
+    state.θ = θ₀; state.cur_cost = seed_nll; state.best = Attributed(θ₀, (; cost = Float64(seed_nll)))
+    return state
 end
 
-function update_model!(state::LiftedReGeMMState, method::LiftedReGeMMMethod, prob, θ)
-    prov = method.prov; n = method.n; η = method.η; tab = method.table
-    r = lift_residuals(prov); w = method.w
-    m = StudentTMixture(method.pws)
+function update_model!(state::LiftedReGeMMState, method::LiftedReGeMMMethod, prob::ScoredProblem, θ)
+    prov = state.prov; n = state.n; η = method.η; tab = state.table
+    r = lift_residuals(prov); w = state.w
+    m = StudentTMixture(state.pws)
     wlo, whi = lift_raw_window(tab)
     @inbounds for i in 1:n
         w[i] = clamp(w[i], wlo, whi)
@@ -418,7 +455,7 @@ function update_model!(state::LiftedReGeMMState, method::LiftedReGeMMMethod, pro
     # the graduation. `r` is scratch after this point — the driver's
     # update_residuals! recomputes it from the accepted state.
     Jw_before = _mix_lifted_cost(r, w, tab, n)
-    E = refine!(nothing, prob, lift_model(prov, state.θ), w)   # the chart-LM refit's own workspace policy
+    E = refine!(nothing, prob.problem, lift_model(prov, state.θ), w)   # the chart-LM refit's own workspace policy
     if E !== nothing
         θn = lift_init(prov, E)
         lift_refresh!(prov, θn)
@@ -434,13 +471,7 @@ function locally_optimize!(
         L::LoBuffers, lo::StuTuRegemm, problem::EssentialProblem,
         model::EssentialMat, cs::ConsensusSet, buf::ScoreBuffers, scoring
     )
-    prov, pws = _mixture_lift_setup(L, problem, model, cs, buf, scoring)
-    n = lift_size(prov)
-    method = LiftedReGeMMMethod(
-        prov, n, lo.η, lo.scale_interface, tabulated_lift(lo.lut_points), pws,
-        task_buffers(Vector{Float64}, () -> Vector{Float64}(undef, n), (:lodr_regemm_scratch, n))
-    )
-    state = _init_lifted_regemm(method, lift_init(prov, model))
-    lh = LiftedReGeMMLikelihood(state, method)
-    return solve(RefineProblem(problem, model, state), BlockCoordinateDescent(method; likelihood = lh); stops = StopAfterIteration(lo.max_iter))
+    alg = BlockCoordinateDescent(LiftedReGeMMMethod(lo.η, lo.lut_points); likelihood = LiftedReGeMMLikelihood(lo.scale_interface))
+    return solve!(lo_cache!(L, RefineProblem(ScoredProblem(problem, cs, buf, scoring, L.refine), model), alg;
+                            stops = StopAfterIteration(lo.max_iter)))
 end
