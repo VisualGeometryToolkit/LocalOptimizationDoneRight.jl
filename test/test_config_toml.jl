@@ -193,7 +193,7 @@ sm(lo) = VgtkCore.lo_width(lo).value
 
     @testset "the core's registry alone refuses this package's tags" begin
         for (tbl, class) in ((Dict("type" => "hq", "loss" => "welsch", "efficiency_constant" => 1.5), HomographyProblem),
-                             (Dict("type" => "student_t_uniform"), :hand_eye),
+                             (Dict("type" => "student_t_uniform"), HandEyeProblem),
                              (Dict("type" => "stu_tu_bcd"), EssentialProblem))
             @test_throws Exception optimization_strategy_from_toml(tbl; class)
             @test load(tbl; class) isa AbstractOptimizationStrategy
