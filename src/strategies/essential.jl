@@ -119,13 +119,13 @@ end
 
 # The setup both mixture arms' seed shares, on the run's data (a `ScoredProblem` of E): the ECM state at the
 # consensus set's (ν, ŝ², π) on the state's own posterior `pws` (its buffers at the data size), from the one
-# posterior seeding (VisualGeometryToolkitEstimation's `consensus_posterior`), and E's lift provider.
+# posterior seeding (VisualGeometryToolkitEstimation's `consensus_posterior!`), and E's lift provider.
 function _mixture_lift_setup!(pws::PosteriorWeightState, prob::ScoredProblem{<:EssentialProblem})
     (; problem, cs, buf, scoring) = prob
     n = data_size(problem)
     a = required_outlier_halfwidth(scoring)
     resize!(robust_weight(pws), n); resize!(inlier_weight(pws), n); resize!(sq_distances(pws), n)
-    rws = consensus_posterior(pws, problem, cs, buf, scoring, a)
+    rws = consensus_posterior!(pws, problem, cs, buf, scoring, a)
     prov = rows_provider(problem)
     # The ECM state at the seed's (ν, ŝ², π), on the state's posterior
     # itself: the seed's ν, ŝ², outlier support, codimension and scale

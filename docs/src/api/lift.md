@@ -35,6 +35,9 @@ advance!
 isterminal
 NoSchedule
 MuLadder
+LadderDirection
+Descending
+Ascending
 with_converged_rung
 gnc_schedule
 GeometricAnneal

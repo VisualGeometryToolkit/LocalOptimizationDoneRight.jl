@@ -166,7 +166,7 @@ end
 
 # The mixture lifts (StuTuHQTabulated, StuTuRegemm) reset the workspace's posterior
 # state: its scale prior is the scoring's (`scale_prior(scoring)`, the prior
-# consensus_posterior seeds), never Jeffreys by default.
+# consensus_posterior! seeds), never Jeffreys by default.
 @testset "a mixture lift keeps the scoring's scale prior" begin
     ig = VgtkCore.IGPrior(3.0, 2.0)
     @test ig != VgtkCore.JeffreysPrior()

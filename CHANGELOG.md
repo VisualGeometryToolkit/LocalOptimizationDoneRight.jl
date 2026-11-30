@@ -9,6 +9,13 @@ changes (the suite's expected values are unchanged).
 
 ### Breaking
 
+- **`MuLadder`'s direction is a type (audit3 N1).** `MuLadder(factor; direction = Descending(), cap, converged_rung)`: the
+  direction is a `LadderDirection`, `Descending()` (μ → 1) or `Ascending()` (μ → `cap`), public beside `MuLadder` (was the
+  Symbol `:down` | `:up`, checked at run time; a Symbol is now a `TypeError`). No configuration stores a direction
+  (`gnc_schedule` picks it from the loss), so no converter step. Bits `===`.
+- The posterior seeding is Estimation's `consensus_posterior!` (was `consensus_posterior`: it re-seeds its state in place;
+  audit3 M1).
+
 - **The block-coordinate state is the cache's (VisualGeometryToolkitCore 0.14, coordinator ruling R9).** The six
   block-coordinate sites (Stu-tU-IRLS and Barron-IRLS on Estimation's posterior-weight iteration, StuTuBCD, the HQ
   lifts with the Welsch ECM, GNC, the tabulated mixture lift and ReGeMM) run on the local optimizer's kept cache

@@ -8,7 +8,7 @@ using Test
 using VisualGeometryToolkitCore
 using VisualGeometryToolkitCore: deploy, WelschShape, GemanMcclureShape, TLSShape
 using LocalOptimizationDoneRight
-using LocalOptimizationDoneRight: LoSchedule, NoSchedule, MuLadder, GeometricAnneal, gnc_schedule, schedule_init,
+using LocalOptimizationDoneRight: LoSchedule, NoSchedule, MuLadder, Descending, Ascending, GeometricAnneal, gnc_schedule, schedule_init,
     scale_mult, advance!, isterminal, with_converged_rung, n_rungs
 
 @testset "LO schedules" begin
@@ -21,7 +21,7 @@ using LocalOptimizationDoneRight: LoSchedule, NoSchedule, MuLadder, GeometricAnn
         @test isterminal(st; open = false)
     end
 
-    @testset "MuLadder :down (GM/Welsch) — stall-early advance, terminal at μ=1" begin
+    @testset "MuLadder Descending (GM/Welsch) — stall-early advance, terminal at μ=1" begin
         sched = MuLadder(1.4)
         μ0 = 37.0; max_iter = 25
         st = schedule_init(sched, μ0, max_iter)
@@ -44,14 +44,15 @@ using LocalOptimizationDoneRight: LoSchedule, NoSchedule, MuLadder, GeometricAnn
         # μ0 ≤ 1 ⇒ single terminal rung
         @test n_rungs(sched, 0.5) == 1
         @test isterminal(schedule_init(sched, 0.5, 25))
-        # a :down ladder ends at μ = 1 and never reads `cap`: a finite one is refused
+        # a Descending() ladder ends at μ = 1 and never reads `cap`: a finite one is refused
         @test_throws ArgumentError MuLadder(1.4; cap = 5.0)
         @test MuLadder(1.4; cap = Inf).cap == Inf
+        @test_throws TypeError MuLadder(1.4; direction = :up)          # the direction is a type (LadderDirection), never a Symbol
     end
 
-    @testset "MuLadder :up (TLS) — band-open gating, terminal at cap or closed band" begin
+    @testset "MuLadder Ascending (TLS) — band-open gating, terminal at cap or closed band" begin
         cap = 1.0e6
-        sched = MuLadder(1.4; direction = :up, cap = cap)
+        sched = MuLadder(1.4; direction = Ascending(), cap = cap)
         μ0 = 0.02
         st = schedule_init(sched, μ0, 25)
         @test !isterminal(st; open = true)
@@ -113,8 +114,8 @@ end
 end
 
 @testset "MuLadder: with_converged_rung" begin
-    s = MuLadder(1.4; direction = :up, cap = 1.0e4)
-    @test with_converged_rung(s, true) == MuLadder(1.4; direction = :up, cap = 1.0e4, converged_rung = true)
+    s = MuLadder(1.4; direction = Ascending(), cap = 1.0e4)
+    @test with_converged_rung(s, true) == MuLadder(1.4; direction = Ascending(), cap = 1.0e4, converged_rung = true)
     @test with_converged_rung(with_converged_rung(s, true), false) == s
 end
 
@@ -125,9 +126,9 @@ end
     kW = deploy(WelschShape(), cbar2; efficiency_constant = 1.0)
     kG = deploy(GemanMcclureShape(), cbar2; efficiency_constant = 1.0)
     kT = deploy(TLSShape(), cbar2; efficiency_constant = 1.0)
-    @test gnc_schedule(kT, 1.4).direction === :up
-    @test gnc_schedule(kW, 1.4).direction === :down
-    @test gnc_schedule(kG, 1.4).direction === :down
+    @test gnc_schedule(kT, 1.4).direction === Ascending()
+    @test gnc_schedule(kW, 1.4).direction === Descending()
+    @test gnc_schedule(kG, 1.4).direction === Descending()
     @test gnc_schedule(kW, 1.4) isa LoSchedule
 end
 end

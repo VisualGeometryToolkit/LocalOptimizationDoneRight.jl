@@ -114,13 +114,36 @@ advance!(::NoScheduleState, stalled::Bool; open::Bool = true) = nothing
 # -----------------------------------------------------------------------------
 
 """
-    MuLadder(factor; direction = :down, cap = Inf)
+    LadderDirection
+
+The direction a [`MuLadder`](@ref) moves μ: [`Descending`](@ref)`()` anneals μ → 1, [`Ascending`](@ref)`()` anneals μ → its `cap`.
+A type, so a ladder's direction is chosen by dispatch, never by a value tested at run time.
+"""
+abstract type LadderDirection end
+
+"""
+    Descending()
+
+A [`MuLadder`](@ref) that anneals μ DOWN to 1 (the μ-scaled surrogates: GM, annealed-width Welsch); terminal at μ = 1.
+"""
+struct Descending <: LadderDirection end
+
+"""
+    Ascending()
+
+A [`MuLadder`](@ref) that anneals μ UP to its `cap` (the band-annealed TLS surrogate); terminal when the caller reports the middle
+band empty (`open = false`) or at μ ≥ `cap`.
+"""
+struct Ascending <: LadderDirection end
+
+"""
+    MuLadder(factor; direction = Descending(), cap = Inf)
 
 The GNC rung ladder, a schedule that moves μ by `factor` per rung.
 
 μ starts at a seed-derived `mu0` and moves toward its
-terminal value — `direction = :down` anneals μ → 1
-(GM / annealed-width Welsch surrogates; terminal at μ = 1), `direction = :up`
+terminal value — `direction = Descending()` anneals μ → 1
+(GM / annealed-width Welsch surrogates; terminal at μ = 1), `direction = Ascending()`
 anneals μ → `cap` (the TLS surrogate; terminal when the caller reports the
 middle band empty via `open = false`, or at μ ≥ `cap`).
 
@@ -132,7 +155,7 @@ engines always did: `n_rungs` from the μ0 → terminal ladder at `factor`
 `advance!` moves to the next rung when the rung budget is spent OR the inner
 step stalled (the stall-early advance — see the file header).
 
-    MuLadder(factor; direction = :down, cap = Inf, converged_rung = false)
+    MuLadder(factor; direction = Descending(), cap = Inf, converged_rung = false)
 
 CONVERGED-RUNG mode (`converged_rung = true`): no per-rung budget split —
 each rung runs until the inner step stalls and ONLY a stall advances the
@@ -144,19 +167,17 @@ ceiling.
 """
 struct MuLadder <: LoSchedule
     factor::Float64
-    direction::Symbol      # :down (μ → 1) | :up (μ → cap)
+    direction::LadderDirection   # Descending() (μ → 1) | Ascending() (μ → cap)
     cap::Float64
     converged_rung::Bool   # true ⇒ rung advances ONLY on stall (no budget split)
 end
 function MuLadder(
-        factor::Real; direction::Symbol = :down, cap::Real = Inf,
+        factor::Real; direction::LadderDirection = Descending(), cap::Real = Inf,
         converged_rung::Bool = false
     )
-    direction in (:down, :up) ||
-        throw(ArgumentError("MuLadder: direction must be :down or :up, got :$direction"))
-    # a :down ladder ends at μ = 1 and never reads `cap`: refuse one rather than ignore it
-    direction === :down && isfinite(cap) &&
-        throw(ArgumentError("MuLadder: `cap` bounds an :up ladder; a :down ladder ends at μ = 1, got cap = $cap"))
+    # a descending ladder ends at μ = 1 and never reads `cap`: refuse one rather than ignore it
+    direction isa Descending && isfinite(cap) &&
+        throw(ArgumentError("MuLadder: `cap` bounds an Ascending() ladder; a Descending() ladder ends at μ = 1, got cap = $cap"))
     return MuLadder(Float64(factor), direction, Float64(cap), converged_rung)
 end
 
@@ -172,7 +193,7 @@ with_converged_rung(s::MuLadder, converged_rung::Bool) =
 mutable struct MuLadderState
     μ::Float64
     factor::Float64       # fixed for a run (the state is reused across runs: `reused_state`)
-    direction::Symbol
+    direction::LadderDirection
     cap::Float64
     rung_len::Int
     it_in_rung::Int
@@ -180,7 +201,7 @@ end
 
 "Rung count of the μ0 → terminal ladder at `factor` (for the budget split)."
 function n_rungs(sched::MuLadder, mu0::Float64)
-    if sched.direction === :down
+    if sched.direction isa Descending
         mu0 <= 1.0 && return 1
         return ceil(Int, log(mu0) / log(sched.factor)) + 1   # + terminal μ=1 phase
     else
@@ -200,13 +221,13 @@ end
 scale_mult(st::MuLadderState) = st.μ
 
 isterminal(st::MuLadderState; open::Bool = true) =
-    st.direction === :down ? st.μ <= 1.0 : (!open || st.μ >= st.cap)
+    st.direction isa Descending ? st.μ <= 1.0 : (!open || st.μ >= st.cap)
 
 function advance!(st::MuLadderState, stalled::Bool; open::Bool = true)
     st.it_in_rung += 1
     if st.it_in_rung >= st.rung_len || stalled
         st.it_in_rung = 0
-        if st.direction === :down
+        if st.direction isa Descending
             st.μ = max(st.μ / st.factor, 1.0)
         elseif open && st.μ < st.cap
             st.μ = min(st.μ * st.factor, st.cap)
@@ -233,7 +254,7 @@ through to a default branch.
 gnc_schedule(loss::DeployedLoss, factor::Float64) =
     _gnc_schedule(gnc_surrogate(loss), factor)
 _gnc_schedule(::BandAnnealed, factor::Float64) =
-    MuLadder(factor; direction = :up, cap = gnc_mu_cap())
+    MuLadder(factor; direction = Ascending(), cap = gnc_mu_cap())
 _gnc_schedule(::MuScaled, factor::Float64) = MuLadder(factor)   # anneal μ → 1
 
 # -----------------------------------------------------------------------------

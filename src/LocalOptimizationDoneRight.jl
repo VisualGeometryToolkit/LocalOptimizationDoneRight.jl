@@ -66,7 +66,7 @@ import VisualGeometryToolkitCore: locally_optimize!, init_state!, update_model!,
 using VisualGeometryToolkitCore: Irls, LOSS_TAGS, lo_loss, strategy_loss, lo_width_value, lo_construct
 using VisualGeometryToolkitEstimation: VisualGeometryToolkitEstimation, LoBuffers, MinimalSolveProblem,
     BoundedProblem, EssentialProblem, PosteriorLikelihood, StopWhenNoImprovement,
-    posterior_irls!, consensus_posterior, required_outlier_halfwidth, RelativePoseProblem,
+    posterior_irls!, consensus_posterior!, required_outlier_halfwidth, RelativePoseProblem,
     ScoredProblem, lo_cache!, PosteriorIrlsState, posterior, shape_parameter   # the run's data, its kept cache, the posterior IRLS state's readings
 using VisualGeometryToolkitCore: ConsensusScale   # the consensus set's scale ŝ² (Core's estimator)
 
@@ -105,7 +105,7 @@ export tuning_constant, WELSCH_HQ_EFFICIENCY_CONSTANT_ESSENTIAL, WELSCH_HQ_EFFIC
 public LODR_STRATEGY_TAGS, LIFT_START_TAGS, GNC_BUDGET_TAGS, AbstractLiftStart, AbstractGncBudget, CONTRACT_GENERICS, TuningConstant, TuningProvenance, BarronAdaptiveLikelihood,
     LiftState, lift_state, LiftZBlock, JointGaussNewton, WelschConvexNewton, TabulatedLift,
     tabulate!, cubic_hermite, lift_window, lift_raw_window,
-    LoSchedule, NoSchedule, MuLadder, GeometricAnneal, gnc_schedule, schedule_init, scale_mult,
+    LoSchedule, NoSchedule, MuLadder, LadderDirection, Descending, Ascending, GeometricAnneal, gnc_schedule, schedule_init, scale_mult,
     advance!, isterminal, with_converged_rung, DEFAULTS_PATH
 
 end # module LocalOptimizationDoneRight
