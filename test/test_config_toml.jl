@@ -3,7 +3,7 @@
 # this package's strategies, and they load through VisualGeometryToolkitEstimation's one
 # entry over the MERGED registry:
 #
-#     optimization_strategy_from_toml(d; class, tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LODR_STRATEGY_TAGS))
+#     optimization_strategy_from_toml(class, d; tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LODR_STRATEGY_TAGS))
 #
 # What this pins: the shipped file is what the constructors default to and is
 # complete over every strategy field; every tag round-trips through
@@ -26,7 +26,7 @@ const RVG = VisualGeometryToolkitEstimation
 const LO = LocalOptimizationDoneRight
 
 const TAGS = merge(RVG.OPTIMIZATION_STRATEGY_TAGS, LO.LODR_STRATEGY_TAGS)
-load(d; class = HomographyProblem) = optimization_strategy_from_toml(d; class, tags = TAGS)
+load(d; class = HomographyProblem) = optimization_strategy_from_toml(class, d; tags = TAGS)
 # A width-carrying strategy's efficiency constant (its `EfficiencyConstant` width mode).
 sm(lo) = VgtkCore.lo_width(lo).value
 
@@ -195,14 +195,14 @@ sm(lo) = VgtkCore.lo_width(lo).value
         for (tbl, class) in ((Dict("type" => "hq", "loss" => "welsch", "efficiency_constant" => 1.5), HomographyProblem),
                              (Dict("type" => "student_t_uniform"), HandEyeProblem),
                              (Dict("type" => "stu_tu_bcd"), EssentialProblem))
-            @test_throws Exception optimization_strategy_from_toml(tbl; class)
+            @test_throws Exception optimization_strategy_from_toml(class, tbl)
             @test load(tbl; class) isa AbstractOptimizationStrategy
         end
         # and a cross-validated width on a core strategy is the core loader's refusal,
         # naming this package; with the merged registry it is still the core's
         # strategy, which has no tuning constants
         @test_throws ArgumentError optimization_strategy_from_toml(
-            Dict("type" => "irls", "loss" => "welsch", "efficiency_constant" => "cross_validated"); class = HomographyProblem)
+            HomographyProblem, Dict("type" => "irls", "loss" => "welsch", "efficiency_constant" => "cross_validated"))
         @test TAGS isa TagRegistry
     end
 end
@@ -215,7 +215,7 @@ end
     P = RVG.EssentialProblem
     # a Student-t scoring table with `threshold` is refused, by name
     msg = try
-        RVG.scoring_from_toml(Dict("type" => "student_t_uniform", "thres" * "hold" => 3.0); problem = P); ""
+        RVG.scoring_from_toml(P, Dict("type" => "student_t_uniform", "thres" * "hold" => 3.0)); ""
     catch e
         sprint(showerror, e)
     end
@@ -226,7 +226,7 @@ end
     # a threshold scorer takes no `outlier_halfwidth`
     @test_throws MethodError VgtkCore.MsacScoring(P; outlier_halfwidth = 3.0)
     # the table's `outlier_halfwidth` reaches the scorer exactly, and is what the posterior-weight strategies read
-    sc = RVG.scoring_from_toml(Dict("type" => "student_t_uniform", "outlier_halfwidth" => 250.0); problem = P)
+    sc = RVG.scoring_from_toml(P, Dict("type" => "student_t_uniform", "outlier_halfwidth" => 250.0))
     @test sc isa VgtkCore.StudentTUniformScoring
     @test VgtkCore.outlier_halfwidth(sc) === 250.0
     @test RVG.required_outlier_halfwidth(sc) === 250.0

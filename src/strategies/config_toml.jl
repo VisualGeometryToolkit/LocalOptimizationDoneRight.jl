@@ -9,7 +9,7 @@
 #
 # and loaded through the core's one entry with the two registries merged:
 #
-#     optimization_strategy_from_toml(d; class, tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LODR_STRATEGY_TAGS))
+#     optimization_strategy_from_toml(class, d; tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LODR_STRATEGY_TAGS))
 #
 # `loss` (HQ, Gnc) selects the robust loss from the core's LOSS_TAGS; `gnc`
 # wraps an inner static strategy named by `inner` + `loss`. A width is
@@ -58,7 +58,7 @@ end
 for T in values(LODR_STRATEGY_TAGS)
     # only a strategy with a width, or Welsch-HQ-ECM's plain efficiency constant, has one to resolve
     (:width in fieldnames(T) || :efficiency_constant in fieldnames(T)) || continue
-    @eval VgtkEstimation.lo_resolve_efficiency_constant(::Type{<:$T}, K::Type, v::AbstractString; class::Type) =
+    @eval VgtkEstimation.lo_resolve_efficiency_constant(::Type{<:$T}, K::Type, class::Type, v::AbstractString) =
         v == "cross_validated" ?
         tuning_constant(class, tag_of(LOSS_TAGS, K)).efficiency_constant :
         throw(ArgumentError("efficiency_constant must be a number or \"cross_validated\", got $(repr(v))"))

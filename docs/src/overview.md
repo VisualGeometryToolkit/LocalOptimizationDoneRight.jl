@@ -109,8 +109,7 @@ to read a strategy table of either package, such as a `Ransac` find's
 `local_optimization_strategy = { type = "hq", loss = "welsch", … }`:
 
 ```julia
-lo = optimization_strategy_from_toml(d; class = EssentialProblem,
-    tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LocalOptimizationDoneRight.LODR_STRATEGY_TAGS))
+lo = optimization_strategy_from_toml(EssentialProblem, d; tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LocalOptimizationDoneRight.LODR_STRATEGY_TAGS))
 ```
 
 In such a table, `efficiency_constant = "cross_validated"` resolves through

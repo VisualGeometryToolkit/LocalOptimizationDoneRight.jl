@@ -9,6 +9,8 @@ changes (the suite's expected values are unchanged).
 
 ### Breaking
 
+- The `"cross_validated"` hook's class is positional, `lo_resolve_efficiency_constant(T, K, class, v)` (VisualGeometryToolkitEstimation's
+  convention: a type argument is never a keyword); strategy tables read as `optimization_strategy_from_toml(class, table)`.
 - **`tuning_constant` names the class by its problem type (the owner's ruling, 2026-11-30).** `tuning_constant(P, shape;
   features, dataset)` (was `tuning_constant(problem::Symbol, shape; …)`): `P` a family problem type (`EssentialProblem`,
   `FundMatProblem`, …), keyed by VisualGeometryToolkitEstimation's `class_tag(P)`; a type without a class of record is

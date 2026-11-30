@@ -21,7 +21,7 @@ VisualGeometryToolkitEstimation's problems:
   `BackendRefit(LevenbergMarquardt(PoseLibSolver(); optimization_strategy), stops)`);
 - the cross-validated operating points ([`tuning_constant`](@ref)) and the
   strategies' TOML registry ([`LODR_STRATEGY_TAGS`](@ref)), merged with the core's to load:
-  `optimization_strategy_from_toml(d; class, tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LODR_STRATEGY_TAGS))`.
+  `optimization_strategy_from_toml(class, d; tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LODR_STRATEGY_TAGS))`.
 
 Compose one with any scorer: `solve(EstimationProblem(EssentialProblem(cam1, cam2, cs)),
 Ransac(; local_optimization_strategy = HQ{WelschShape}(efficiency_constant =
