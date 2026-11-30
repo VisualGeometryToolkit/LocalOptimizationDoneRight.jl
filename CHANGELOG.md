@@ -9,6 +9,14 @@ changes (the suite's expected values are unchanged).
 
 ### Breaking
 
+- **`tuning_constant` names the class by its problem type (the owner's ruling, 2026-11-30).** `tuning_constant(P, shape;
+  features, dataset)` (was `tuning_constant(problem::Symbol, shape; …)`): `P` a family problem type (`EssentialProblem`,
+  `FundMatProblem`, …), keyed by VisualGeometryToolkitEstimation's `class_tag(P)`; a type without a class of record is
+  Estimation's `ArgumentError`, a Symbol a `MethodError`. The `"cross_validated"` hook receives the class as a type
+  (Estimation's `class` keyword). Configuration version 4: `[[tuning_constants]] problem` (Estimation's old class Symbols)
+  is `[[class_tuning_constants]] class`, the class tag (`"fundmat"` → `"fund_mat"`, a transfer's `class` too); a version-3
+  file reads through the converter's step (tested on the stored config of record). `TuningConstant.transfer` names its
+  source by the class tag. No value moves.
 - **`MuLadder`'s direction is a type (audit3 N1).** `MuLadder(factor; direction = Descending(), cap, converged_rung)`: the
   direction is a `LadderDirection`, `Descending()` (μ → 1) or `Ascending()` (μ → `cap`), public beside `MuLadder` (was the
   Symbol `:down` | `:up`, checked at run time; a Symbol is now a `TypeError`). No configuration stores a direction

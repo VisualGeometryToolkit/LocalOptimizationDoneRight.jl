@@ -65,7 +65,7 @@ import VisualGeometryToolkitCore: locally_optimize!, init_state!, update_model!,
 # robust/strategies.jl): the types, the shared loss table and the keyword constructor.
 using VisualGeometryToolkitCore: Irls, LOSS_TAGS, lo_loss, strategy_loss, lo_width_value, lo_construct
 using VisualGeometryToolkitEstimation: VisualGeometryToolkitEstimation, LoBuffers, MinimalSolveProblem,
-    BoundedProblem, EssentialProblem, PosteriorLikelihood, StopWhenNoImprovement,
+    BoundedProblem, EssentialProblem, FundMatProblem, HomographyProblem, AbsolutePoseProblem, PosteriorLikelihood, StopWhenNoImprovement,
     posterior_irls!, consensus_posterior!, required_outlier_halfwidth, RelativePoseProblem,
     ScoredProblem, lo_cache!, PosteriorIrlsState, posterior, shape_parameter   # the run's data, its kept cache, the posterior IRLS state's readings
 using VisualGeometryToolkitCore: ConsensusScale   # the consensus set's scale ŝ² (Core's estimator)

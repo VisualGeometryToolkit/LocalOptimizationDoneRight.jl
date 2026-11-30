@@ -26,7 +26,7 @@ const RVG = VisualGeometryToolkitEstimation
 const LO = LocalOptimizationDoneRight
 
 const TAGS = merge(RVG.OPTIMIZATION_STRATEGY_TAGS, LO.LODR_STRATEGY_TAGS)
-load(d; class = :homography) = optimization_strategy_from_toml(d; class, tags = TAGS)
+load(d; class = HomographyProblem) = optimization_strategy_from_toml(d; class, tags = TAGS)
 # A width-carrying strategy's efficiency constant (its `EfficiencyConstant` width mode).
 sm(lo) = VgtkCore.lo_width(lo).value
 
@@ -45,11 +45,11 @@ sm(lo) = VgtkCore.lo_width(lo).value
         @test StuTuRegemm().scale_interface === VgtkCore.SCALE_INTERFACE_TAGS[_config_default("optimization_strategy.stu_tu_regemm", "scale_interface")]()
         @test VgtkCore.scale_interface(StuTuRegemm()) === VgtkCore.SelfScaling()
         @test VgtkCore.scale_interface(StuTuRegemm(scale_interface = VgtkCore.ConsensusAnchored())) === VgtkCore.ConsensusAnchored()
-        @test load(Dict("type" => "stu_tu_regemm", "scale_interface" => "consensus_anchored"); class = :essential).scale_interface ===
+        @test load(Dict("type" => "stu_tu_regemm", "scale_interface" => "consensus_anchored"); class = EssentialProblem).scale_interface ===
             VgtkCore.ConsensusAnchored()
         @test config_dict(StuTuRegemm(scale_interface = VgtkCore.ConsensusAnchored()))["scale_interface"] == "consensus_anchored"
         @test_throws ArgumentError StuTuRegemm(adapt_scale = false)          # the retired Bool keyword
-        @test_throws ArgumentError load(Dict("type" => "stu_tu_regemm", "adapt_scale" => false); class = :essential)
+        @test_throws ArgumentError load(Dict("type" => "stu_tu_regemm", "adapt_scale" => false); class = EssentialProblem)
         @test BarronAdaptive(efficiency_constant = 1.5).α_min == _config_default("optimization_strategy.barron_adaptive", "alpha_min")
         @test LO.GmHqEps(efficiency_constant = 1.0).max_iter == _config_default("optimization_strategy.gm_hq_eps", "max_iter")
     end
@@ -114,9 +114,9 @@ sm(lo) = VgtkCore.lo_width(lo).value
 
     @testset "loaders: present keys override, absent keys inherit" begin
         e = load(Dict("type" => "gnc", "inner" => "irls", "loss" => "welsch", "efficiency_constant" => "cross_validated",
-                      "factor" => 2.0, "budget" => "converged"); class = :essential)
+                      "factor" => 2.0, "budget" => "converged"); class = EssentialProblem)
         @test e isa Gnc{Irls{WelschShape}}
-        @test sm(e) == tuning_constant(:essential, "welsch").efficiency_constant
+        @test sm(e) == tuning_constant(EssentialProblem, "welsch").efficiency_constant
         @test e.factor == 2.0 && e.budget === ConvergedBudget()
         @test isnan(e.entry)                                             # inherited "r_max"
         @test e.max_iter == _config_default("optimization_strategy.gnc", "max_iter")
@@ -124,9 +124,9 @@ sm(lo) = VgtkCore.lo_width(lo).value
 
     @testset "a cross-validated efficiency constant is not substituted across shapes" begin
         lo_from(loss, efficiency_constant) = load(Dict("type" => "hq", "loss" => loss, "efficiency_constant" => efficiency_constant))
-        @test sm(lo_from("welsch", "cross_validated")) == tuning_constant(:homography, "welsch").efficiency_constant
+        @test sm(lo_from("welsch", "cross_validated")) == tuning_constant(HomographyProblem, "welsch").efficiency_constant
         # the paper's per-class recipe: the class's own operating point
-        for class in (:homography, :fundmat, :essential, :absolute_pose, :radial_homography, :radial_camera)
+        for class in (HomographyProblem, FundMatProblem, EssentialProblem, AbsolutePoseProblem, RadialHomographyProblem, RadialCameraProblem)
             lo = load(Dict("type" => "hq", "loss" => "welsch", "efficiency_constant" => "cross_validated"); class)
             @test lo == HQ{WelschShape}(efficiency_constant = tuning_constant(class, "welsch").efficiency_constant)
         end
@@ -147,7 +147,7 @@ sm(lo) = VgtkCore.lo_width(lo).value
         @test occursin("welsch", msg)                 # the shape on file
         @test occursin("pt_e_miscal.toml", msg)       # the tuning of record that produced it
         @test occursin("literal `efficiency_constant`", msg)   # way out 1
-        @test occursin("[[tuning_constants]]", msg)   # way out 2
+        @test occursin("[[class_tuning_constants]]", msg)   # way out 2
         # A LITERAL efficiency constant claims no provenance, so any shape may take one.
         @test sm(lo_from("geman_mcclure", 1.25)) == 1.25
         @test sm(lo_from("cauchy", 0.9)) == 0.9
@@ -192,9 +192,9 @@ sm(lo) = VgtkCore.lo_width(lo).value
     end
 
     @testset "the core's registry alone refuses this package's tags" begin
-        for (tbl, class) in ((Dict("type" => "hq", "loss" => "welsch", "efficiency_constant" => 1.5), :homography),
+        for (tbl, class) in ((Dict("type" => "hq", "loss" => "welsch", "efficiency_constant" => 1.5), HomographyProblem),
                              (Dict("type" => "student_t_uniform"), :hand_eye),
-                             (Dict("type" => "stu_tu_bcd"), :essential))
+                             (Dict("type" => "stu_tu_bcd"), EssentialProblem))
             @test_throws Exception optimization_strategy_from_toml(tbl; class)
             @test load(tbl; class) isa AbstractOptimizationStrategy
         end
@@ -202,7 +202,7 @@ sm(lo) = VgtkCore.lo_width(lo).value
         # naming this package; with the merged registry it is still the core's
         # strategy, which has no tuning constants
         @test_throws ArgumentError optimization_strategy_from_toml(
-            Dict("type" => "irls", "loss" => "welsch", "efficiency_constant" => "cross_validated"); class = :homography)
+            Dict("type" => "irls", "loss" => "welsch", "efficiency_constant" => "cross_validated"); class = HomographyProblem)
         @test TAGS isa TagRegistry
     end
 end
@@ -232,7 +232,7 @@ end
     @test RVG.required_outlier_halfwidth(sc) === 250.0
     # the strategies' own tables carry no width of the scorer's: neither key is accepted
     for type in ("student_t_uniform", "stu_tu_bcd"), key in ("thres" * "hold", "outlier_halfwidth")
-        @test_throws ArgumentError load(Dict("type" => type, key => 3.0); class = :essential)
+        @test_throws ArgumentError load(Dict("type" => type, key => 3.0); class = EssentialProblem)
     end
 end
 

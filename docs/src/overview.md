@@ -99,8 +99,8 @@ project's RansacLib arms implement the same contract; see
 
 ## Operating points and TOML
 
-[`tuning_constant`](@ref)`(problem, shape; features, dataset)` returns the
-cross-validated efficiency constant of a loss on a model class, with its provenance
+[`tuning_constant`](@ref)`(P, shape; features, dataset)` returns the
+cross-validated efficiency constant of a loss on the class of the problem type `P` (`EssentialProblem`, …), with its provenance
 (the accv2026 config that produced it); the `WELSCH_HQ_EFFICIENCY_CONSTANT_*`
 constants are its Welsch-HQ entries.
 
@@ -109,7 +109,7 @@ to read a strategy table of either package, such as a `Ransac` find's
 `local_optimization_strategy = { type = "hq", loss = "welsch", … }`:
 
 ```julia
-lo = optimization_strategy_from_toml(d; class = :essential,
+lo = optimization_strategy_from_toml(d; class = EssentialProblem,
     tags = merge(VisualGeometryToolkitEstimation.OPTIMIZATION_STRATEGY_TAGS, LocalOptimizationDoneRight.LODR_STRATEGY_TAGS))
 ```
 
@@ -137,7 +137,7 @@ so an edit forces a recompile.
 | `[optimization_strategy.<tag>]` | each strategy's defaults (`max_iter`, damping, schedule), keyed by its `LODR_STRATEGY_TAGS` tag |
 | `[adaptive_loss_width_refit]` | [`AdaptiveLossWidthRefit`](@ref)'s rounds, `min_support`, operating efficiency constant and `cheirality_vote_points` (points in the cheirality vote of an E seed) |
 | `[adaptive_loss_width_refit.stops]` | its total LM budget, `max_iter` |
-| `[[tuning_constants]]` | the cross-validated operating points with their provenance |
+| `[[class_tuning_constants]]` | the cross-validated operating points per problem class (its `class` tag), with their provenance |
 
 A paper with its own protocol states its values explicitly; the ACCV 2026
 protocol of record is `accv2026/configs/protocol.toml`.

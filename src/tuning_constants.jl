@@ -1,6 +1,6 @@
 # =============================================================================
 # Per-model-class tuning constants — the index over configs/default.toml's
-# [[tuning_constants]], THE single home of the cross-validated
+# [[class_tuning_constants]], THE single home of the cross-validated
 # `efficiency_constant` of the paper's arms (the accv2026 operating points), with
 # codified provenance. Moved from VisualGeometryToolkitEstimation, whose find_* pipelines
 # now default to the classical Irls{TLSShape} following the scorer.
@@ -39,7 +39,7 @@
 # that PRODUCED its value and states `pending_hash`, the hash it awaits
 # re-validation under; value and hash then change together, and `pending_hash`
 # goes. A TRANSFERRED entry carries
-# `transfer = { problem, features, dataset }` and no `efficiency_constant`: its value
+# `transfer = { class, features, dataset }` and no `efficiency_constant`: its value
 # and provenance are the referenced entry's (same shape), resolved at load. An
 # audit re-derives each validated entry's spec hash from its config and checks
 # the value against the cited run's sidecar.
@@ -76,7 +76,8 @@ as a multiple of the estimated scale; see `VisualGeometryToolkitCore.deploy`.
 - `tuning::TuningProvenance` — the product tuning that produced the value
   (for a transfer: the one that produced the value it borrows).
 - `transfer` — `nothing` for a value validated at its own key, else the
-  registry key `(problem, features, dataset)` it was transferred from.
+  registry key `(class, features, dataset)` it was transferred from (`class` the class's tag, Estimation's
+  `class_tag` of its problem type, as the configuration stores it).
 - `validated::Bool` — `transfer === nothing` (derived, not stated).
 """
 struct TuningConstant
@@ -87,14 +88,14 @@ struct TuningConstant
     validated::Bool
 end
 
-const _TUNING_KEYS = ("problem", "features", "dataset", "shape", "efficiency_constant", "tuning", "transfer")
+const _TUNING_KEYS = ("class", "features", "dataset", "shape", "efficiency_constant", "tuning", "transfer")
 const _PROVENANCE_KEYS = ("config", "name", "hash", "arm")
 const _PROVENANCE_OPTIONAL_KEYS = ("pending_hash",)
-const _TRANSFER_KEYS = ("problem", "features", "dataset")
+const _TRANSFER_KEYS = ("class", "features", "dataset")
 
-_registry_key(e) = (Symbol(e["problem"]), String(e["shape"]), Symbol(e["features"]), Symbol(e["dataset"]))
+_registry_key(e) = (Symbol(e["class"]), String(e["shape"]), Symbol(e["features"]), Symbol(e["dataset"]))
 
-# Build the registry from configs/default.toml's [[tuning_constants]]: every
+# Build the registry from configs/default.toml's [[class_tuning_constants]]: every
 # entry states exactly one of `tuning` (with its `efficiency_constant`) or `transfer` (without),
 # unknown keys are refused, and a transfer resolves — transitively, same shape
 # — to a validated entry; a dangling or cyclic reference is refused.
@@ -103,34 +104,34 @@ function _tuning_registry(entries)
     for e in entries
         VgtkCore.check_keys(e, _TUNING_KEYS, "tuning_constants")
         key = _registry_key(e)
-        haskey(raw, key) && throw(ArgumentError("[[tuning_constants]]: duplicate entry $key"))
+        haskey(raw, key) && throw(ArgumentError("[[class_tuning_constants]]: duplicate entry $key"))
         has_t, has_x = haskey(e, "tuning"), haskey(e, "transfer")
         has_t == has_x && throw(ArgumentError(
-            "[[tuning_constants]] $key: state exactly one of `tuning` (a validated value) or `transfer`"))
+            "[[class_tuning_constants]] $key: state exactly one of `tuning` (a validated value) or `transfer`"))
         if has_t
-            haskey(e, "efficiency_constant") || throw(ArgumentError("[[tuning_constants]] $key: a validated entry states its `efficiency_constant`"))
+            haskey(e, "efficiency_constant") || throw(ArgumentError("[[class_tuning_constants]] $key: a validated entry states its `efficiency_constant`"))
             VgtkCore.check_keys(e["tuning"], (_PROVENANCE_KEYS..., _PROVENANCE_OPTIONAL_KEYS...),
                                           "tuning_constants.tuning")
             get(e["tuning"], "pending_hash", nothing) == e["tuning"]["hash"] && throw(ArgumentError(
-                "[[tuning_constants]] $key: `pending_hash` equals `hash` — nothing is pending"))
+                "[[class_tuning_constants]] $key: `pending_hash` equals `hash` — nothing is pending"))
             all(key -> haskey(e["tuning"], key), _PROVENANCE_KEYS) ||
-                throw(ArgumentError("[[tuning_constants]] $key: `tuning` needs $(_PROVENANCE_KEYS)"))
+                throw(ArgumentError("[[class_tuning_constants]] $key: `tuning` needs $(_PROVENANCE_KEYS)"))
         else
             haskey(e, "efficiency_constant") && throw(ArgumentError(
-                "[[tuning_constants]] $key: a transfer does not restate `efficiency_constant` — it is the source's"))
+                "[[class_tuning_constants]] $key: a transfer does not restate `efficiency_constant` — it is the source's"))
             VgtkCore.check_keys(e["transfer"], _TRANSFER_KEYS, "tuning_constants.transfer")
             all(key -> haskey(e["transfer"], key), _TRANSFER_KEYS) ||
-                throw(ArgumentError("[[tuning_constants]] $key: `transfer` needs $(_TRANSFER_KEYS)"))
+                throw(ArgumentError("[[class_tuning_constants]] $key: `transfer` needs $(_TRANSFER_KEYS)"))
         end
         raw[key] = e
     end
     function resolve(key, seen)
-        key in seen && throw(ArgumentError("[[tuning_constants]]: cyclic transfer through $key"))
-        haskey(raw, key) || throw(ArgumentError("[[tuning_constants]]: transfer to $key, which has no entry"))
+        key in seen && throw(ArgumentError("[[class_tuning_constants]]: cyclic transfer through $key"))
+        haskey(raw, key) || throw(ArgumentError("[[class_tuning_constants]]: transfer to $key, which has no entry"))
         e = raw[key]
         haskey(e, "tuning") && return (Float64(e["efficiency_constant"]), e["tuning"])
         x = e["transfer"]
-        return resolve((Symbol(x["problem"]), key[2], Symbol(x["features"]), Symbol(x["dataset"])), push!(seen, key))
+        return resolve((Symbol(x["class"]), key[2], Symbol(x["features"]), Symbol(x["dataset"])), push!(seen, key))
     end
     out = Dict{Tuple{Symbol, String, Symbol, Symbol}, TuningConstant}()
     for (key, e) in raw
@@ -139,30 +140,31 @@ function _tuning_registry(entries)
         prov = TuningProvenance(String(t["config"]), String(t["name"]), String(t["hash"]), String(t["arm"]),
                                 pending === nothing ? nothing : String(pending))
         transfer = haskey(e, "transfer") ?
-            (Symbol(e["transfer"]["problem"]), Symbol(e["transfer"]["features"]), Symbol(e["transfer"]["dataset"])) :
+            (Symbol(e["transfer"]["class"]), Symbol(e["transfer"]["features"]), Symbol(e["transfer"]["dataset"])) :
             nothing
         out[key] = TuningConstant(efficiency_constant, key[2], prov, transfer, transfer === nothing)
     end
     return out
 end
 
-# (problem, shape, features, dataset) → TuningConstant. `:any` is the wildcard
+# (class tag, shape, features, dataset) → TuningConstant. `:any` is the wildcard
 # tier for features/dataset; `shape` NEVER wildcards — a constant belongs to
 # the shape it was tuned for, so an absent (class, shape) pair is an error
 # rather than a fallback.
-# Built from configs/default.toml's [[tuning_constants]] array at precompile —
+# Built from configs/default.toml's [[class_tuning_constants]] array at precompile —
 # the file is the one home of these constants; this Dict is its index.
-const _TUNING_CONSTANTS = _tuning_registry(_DEFAULTS_OF_RECORD["tuning_constants"])
+const _TUNING_CONSTANTS = _tuning_registry(_DEFAULTS_OF_RECORD["class_tuning_constants"])
 
 """
-    tuning_constant(problem::Symbol, shape::AbstractString;
+    tuning_constant(P::Type, shape::AbstractString;
                     features::Symbol = :any, dataset::Symbol = :any) -> TuningConstant
 
-The cross-validated efficiency constant of a model class and loss shape.
+The cross-validated efficiency constant of a problem class and loss shape.
 
-Resolve the cross-validated `efficiency_constant` for `problem`
-(`:essential | :fundmat | :homography | :radial_homography | :radial_camera |
-:absolute_pose`) and loss `shape` (the tag vocabulary a strategy's `loss`
+Resolve the cross-validated `efficiency_constant` for the class of the family problem type `P` (`EssentialProblem`,
+`FundMatProblem`, `HomographyProblem`, `RadialHomographyProblem`, `RadialCameraProblem`, `AbsolutePoseProblem`: the
+registry is keyed by its tag, VisualGeometryToolkitEstimation's `class_tag(P)`; a type without a class of record is
+Estimation's `ArgumentError`) and loss `shape` (the tag vocabulary a strategy's `loss`
 key uses) along the provenance hierarchy `(features, dataset)` →
 `(features, :any)` → `(:any, :any)`.
 
@@ -174,9 +176,9 @@ its own key or transferred (`.transfer` names the source key), and `.tuning`
 for the product tuning that produced it.
 
 ```jldoctest
-julia> using LocalOptimizationDoneRight
+julia> using LocalOptimizationDoneRight, VisualGeometryToolkitEstimation
 
-julia> c = tuning_constant(:essential, "welsch");
+julia> c = tuning_constant(EssentialProblem, "welsch");
 
 julia> c.efficiency_constant, c.validated   # the class tier holds a transferred value
 (1.597, false)
@@ -186,14 +188,15 @@ true
 ```
 """
 function tuning_constant(
-        problem::Symbol, shape::AbstractString;
+        P::Type, shape::AbstractString;
         features::Symbol = :any, dataset::Symbol = :any
     )
+    class = Symbol(VgtkEstimation.class_tag(P))   # the class's key: its tag
     sh = String(shape)
     for key in (
-            (problem, sh, features, dataset),
-            (problem, sh, features, :any),
-            (problem, sh, :any, :any),
+            (class, sh, features, dataset),
+            (class, sh, features, :any),
+            (class, sh, :any, :any),
         )
         haskey(_TUNING_CONSTANTS, key) && return _TUNING_CONSTANTS[key]
     end
@@ -202,29 +205,29 @@ function tuning_constant(
     here = sort!(
         [
             (kk[2], vv) for (kk, vv) in _TUNING_CONSTANTS
-                if kk[1] === problem && kk[3] === :any && kk[4] === :any
+                if kk[1] === class && kk[3] === :any && kk[4] === :any
         ];
         by = first
     )
     isempty(here) && error(
-        "tuning_constant: no entry for problem :$problem — known classes: " *
+        "tuning_constant: no entry for the class of $P ($(repr(String(class)))) — the classes with an entry: " *
             "$(sort!(unique(String.(first.(collect(keys(_TUNING_CONSTANTS)))))))"
     )
     have = join(["$(repr(sh2)) (efficiency_constant = $(vv.efficiency_constant), tuned by [tuning.$(vv.tuning.name)] of $(vv.tuning.config), arm $(repr(vv.tuning.arm)))" for (sh2, vv) in here], "\n        ")
     return error(
-        "tuning_constant: model class :$problem has no cross-validated `efficiency_constant` for the " *
-            "$(repr(sh)) shape.\n    Registered for :$problem:\n        $have\n" *
+        "tuning_constant: the class of $P ($(repr(String(class)))) has no cross-validated `efficiency_constant` for the " *
+            "$(repr(sh)) shape.\n    Registered for it:\n        $have\n" *
             "    A cross-validated `efficiency_constant` is an operating point for ONE shape, not a unit " *
             "that converts, so it is not substituted across shapes. Either state a " *
-            "literal `efficiency_constant` for this strategy, or add a [[tuning_constants]] entry to " *
-            "configs/default.toml with problem = $(repr(String(problem))), " *
+            "literal `efficiency_constant` for this strategy, or add a [[class_tuning_constants]] entry to " *
+            "configs/default.toml with class = $(repr(String(class))), " *
             "shape = $(repr(sh)) and its own provenance."
     )
 end
 
 # Class-level Welsch efficiency-constant shorthands for callers that build a strategy
 # by hand (`HQ{WelschShape}(efficiency_constant = WELSCH_HQ_EFFICIENCY_CONSTANT_HOMOGRAPHY)`).
-# Each is `tuning_constant(class, "welsch").efficiency_constant`: the registry above
+# Each is `tuning_constant(P, "welsch").efficiency_constant` of its problem type: the registry above
 # is the single authority, and a TOML strategy resolves it itself through
 # `efficiency_constant = "cross_validated"`, not through these. Never write a number here.
 
@@ -236,33 +239,33 @@ The Welsch-HQ `efficiency_constant` of the essential class.
 For a `Ransac` find on an `EssentialProblem`, it is the
 deployed optimum of the PT-E-SIFT-4K product tuning (the essential class tier
 transfers it from the `(:sift, :phototourism)` entry, the one that tuned it).
-Equal to `tuning_constant(:essential, "welsch").efficiency_constant`.
+Equal to `tuning_constant(EssentialProblem, "welsch").efficiency_constant`.
 """
-const WELSCH_HQ_EFFICIENCY_CONSTANT_ESSENTIAL = tuning_constant(:essential, "welsch").efficiency_constant
+const WELSCH_HQ_EFFICIENCY_CONSTANT_ESSENTIAL = tuning_constant(EssentialProblem, "welsch").efficiency_constant
 
 """
     WELSCH_HQ_EFFICIENCY_CONSTANT_FUNDMAT
 
 The Welsch-HQ `efficiency_constant` of the fundmat class (a `Ransac` find on a `FundMatProblem`). TRANSFERRED
-from the essential entry — `tuning_constant(:fundmat, "welsch").validated` is `false`
+from the essential entry — `tuning_constant(FundMatProblem, "welsch").validated` is `false`
 until the PT-F cross-validation lands.
 """
-const WELSCH_HQ_EFFICIENCY_CONSTANT_FUNDMAT = tuning_constant(:fundmat, "welsch").efficiency_constant
+const WELSCH_HQ_EFFICIENCY_CONSTANT_FUNDMAT = tuning_constant(FundMatProblem, "welsch").efficiency_constant
 
 """
     WELSCH_HQ_EFFICIENCY_CONSTANT_HOMOGRAPHY
 
 The Welsch-HQ `efficiency_constant` of the homography class (a `Ransac` find on a `HomographyProblem`).
-TRANSFERRED from the essential entry — `tuning_constant(:homography, "welsch").validated`
+TRANSFERRED from the essential entry — `tuning_constant(HomographyProblem, "welsch").validated`
 is `false` until the HEB-H re-CV succeeds at its gate.
 """
-const WELSCH_HQ_EFFICIENCY_CONSTANT_HOMOGRAPHY = tuning_constant(:homography, "welsch").efficiency_constant
+const WELSCH_HQ_EFFICIENCY_CONSTANT_HOMOGRAPHY = tuning_constant(HomographyProblem, "welsch").efficiency_constant
 
 """
     WELSCH_HQ_EFFICIENCY_CONSTANT_ABSOLUTE_POSE
 
 The Welsch-HQ `efficiency_constant` of the absolute_pose class (a `Ransac` find on an `AbsolutePoseProblem`).
 TRANSFERRED from the essential entry — no PnP entry has been cross-validated
-yet, so `tuning_constant(:absolute_pose, "welsch").validated` is `false`.
+yet, so `tuning_constant(AbsolutePoseProblem, "welsch").validated` is `false`.
 """
-const WELSCH_HQ_EFFICIENCY_CONSTANT_ABSOLUTE_POSE = tuning_constant(:absolute_pose, "welsch").efficiency_constant
+const WELSCH_HQ_EFFICIENCY_CONSTANT_ABSOLUTE_POSE = tuning_constant(AbsolutePoseProblem, "welsch").efficiency_constant

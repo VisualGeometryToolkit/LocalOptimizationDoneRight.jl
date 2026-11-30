@@ -10,6 +10,7 @@
 # is accv2026/test/test_engine_integration.jl.
 # =============================================================================
 using Test
+using TOML
 using LinearAlgebra: I
 using LocalOptimizationDoneRight
 using LocalOptimizationDoneRight: LocalOptimizationDoneRight as LODR, AdaptiveLossWidthRefit, RelativePoseRefitProblem,
@@ -100,7 +101,7 @@ end
 # Decision 11: the version-1 tables of the deleted PoseLib arms, and version 2's Bool `adapt_scale`, are converter
 # steps, never a refusal.
 @testset "configuration converter" begin
-    @test current_config_version(LODR_CONFIG_VERSIONS) == 3
+    @test current_config_version(LODR_CONFIG_VERSIONS) == 4
     # as TOML parses a version-1 file: tables of Any
     t(ps...) = Dict{String, Any}(ps...)
     v1 = t("optimization_strategy" => t("poselib" => t("cheirality_vote_points" => 128),
@@ -110,7 +111,7 @@ end
     m = migrate_config(v1, LODR_CONFIG_VERSIONS)
     @test m["adaptive_loss_width_refit"] == Dict("rounds" => 3, "min_support" => 6, "operating_efficiency_constant" => 2.0,
                                                  "cheirality_vote_points" => 128, "stops" => Dict("max_iter" => 30))
-    @test m["optimization_strategy"] == Dict("hq" => Dict("max_iter" => 25)) && m["config_version"] == 3
+    @test m["optimization_strategy"] == Dict("hq" => Dict("max_iter" => 25)) && m["config_version"] == 4
     @test_throws r"adaptive_loss_width_refit" migrate_config(t("config_version" => 3,
         "optimization_strategy" => t("poselib_adapt" => t("rounds" => 3))), LODR_CONFIG_VERSIONS)
     # version 2 → 3 (L10): StuTuRegemm's Bool `adapt_scale` becomes its `scale_interface` tag (Core's `values` step)
@@ -118,10 +119,22 @@ end
         v2 = t("config_version" => 2, "optimization_strategy" => t("stu_tu_regemm" => t("max_iter" => 100, "adapt_scale" => b)))
         m = migrate_config(v2, LODR_CONFIG_VERSIONS)
         @test m["optimization_strategy"]["stu_tu_regemm"] == Dict("max_iter" => 100, "scale_interface" => tag) &&
-            m["config_version"] == 3
+            m["config_version"] == 4
     end
     @test_throws r"adapt_scale.*Bool" migrate_config(t("config_version" => 2,
         "optimization_strategy" => t("stu_tu_regemm" => t("adapt_scale" => "yes"))), LODR_CONFIG_VERSIONS)
+    # version 3 → 4 (the owner's ruling, 2026-11-30): a tuning constant's class is its problem type's tag (`class_tag`),
+    # `[[class_tuning_constants]] class` — "fundmat" was Estimation's class Symbol, "fund_mat" the tag; the rest as stored.
+    # The stored config of record at version 3 (the fixture: configs/default.toml at f4b9f6e) reads as today's file.
+    stored = TOML.parsefile(joinpath(@__DIR__, "fixtures", "default_v3.toml"))
+    @test stored["config_version"] == 3 && any(e -> e["problem"] == "fundmat", stored["tuning_constants"])
+    @test migrate_config(stored, LODR_CONFIG_VERSIONS) == migrate_config(TOML.parsefile(LocalOptimizationDoneRight.DEFAULTS_PATH), LODR_CONFIG_VERSIONS)
+    v3 = t("config_version" => 3, "tuning_constants" => Any[t("problem" => "fundmat", "features" => "any", "dataset" => "any",
+        "shape" => "welsch", "transfer" => t("problem" => "essential", "features" => "any", "dataset" => "any"))])
+    m = migrate_config(v3, LODR_CONFIG_VERSIONS)
+    @test !haskey(m, "tuning_constants") && m["class_tuning_constants"] == Any[Dict("class" => "fund_mat", "features" => "any",
+        "dataset" => "any", "shape" => "welsch", "transfer" => Dict("class" => "essential", "features" => "any", "dataset" => "any"))]
+    @test_throws r"tuning_constants.*version 3" migrate_config(t("config_version" => 4, "tuning_constants" => Any[]), LODR_CONFIG_VERSIONS)
     # the old form in a current file is refused, naming its version
     @test_throws r"adapt_scale.*version 2" migrate_config(t("config_version" => 3,
         "optimization_strategy" => t("stu_tu_regemm" => t("adapt_scale" => true))), LODR_CONFIG_VERSIONS)

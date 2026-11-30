@@ -1,7 +1,7 @@
 # =============================================================================
 # configs/default.toml — the defaults of record of LocalOptimizationDoneRight's
 # local optimizers: their keyword defaults and the cross-validated operating
-# points ([[tuning_constants]]).
+# points ([[class_tuning_constants]]).
 #
 # Read through ONE mechanism, `_config_default(table, key)`
 # (src/config_defaults.jl, VisualGeometryToolkitCore `toml_default`), which THROWS on
@@ -13,7 +13,7 @@
 # the Bool `adapt_scale`.
 # =============================================================================
 
-config_version = 3
+config_version = 4
 
 [adaptive_loss_width_refit]
 rounds = 5           # scale re-estimation rounds of AdaptiveLossWidthRefit (max_iter ÷ rounds LM iterations each)
@@ -37,7 +37,7 @@ max_iter = 25        # TOTAL LM budget across rounds (the evaluation's equal LO 
 # each strategy constructor read its table; BarronHQ's `alpha` is REQUIRED per call. A
 # strategy's width (`efficiency_constant` or `loss_width`) is deliberately absent:
 # given none it follows the scorer's decision point, and an efficiency constant is
-# cross-validated per MODEL CLASS (see [[tuning_constants]] below), never a
+# cross-validated per MODEL CLASS (see [[class_tuning_constants]] below), never a
 # strategy default.
 # -----------------------------------------------------------------------------
 [optimization_strategy.student_t_uniform]
@@ -100,9 +100,10 @@ n_sub               = 256
 # -----------------------------------------------------------------------------
 # Tuning constants — THE single home of the cross-validated Welsch-HQ
 # `efficiency_constant` of the paper's arms, with codified provenance.
-# `tuning_constant(problem, shape; features, dataset)` resolves (problem, shape,
-# features, dataset) → (problem, shape, features, "any") → (problem, shape,
-# "any", "any"); `shape` never wildcards. `efficiency_constant` is VGC's deployment
+# `tuning_constant(P, shape; features, dataset)` resolves the class of the
+# problem type P, by its tag (`class`, Estimation's `class_tag(P)`: "essential",
+# "fund_mat", …), along (class, shape, features, dataset) → (class, shape,
+# features, "any") → (class, shape, "any", "any"); `shape` never wildcards. `efficiency_constant` is VGC's deployment
 # multiple: the loss width is efficiency_constant·ŝ, partition-anchored at the seed
 # partition's Student-t plug-in ŝ. `shape` is the loss SHAPE the value was
 # cross-validated for, in the same tag vocabulary as a strategy's `loss` key. A
@@ -128,76 +129,76 @@ n_sub               = 256
 #              `hash` keeps naming the spec that PRODUCED the value. Value and
 #              hash change together once the re-validation runs, and
 #              `pending_hash` goes.
-#   transfer = { problem, features, dataset } a TRANSFERRED value: the `efficiency_constant` and
+#   transfer = { class, features, dataset }  a TRANSFERRED value: the `efficiency_constant` and
 #              provenance of the registry entry of the same shape at that key
 #              (resolved at load, transitively; `efficiency_constant` is NOT restated, and a
 #              dangling or cyclic reference is refused at load).
 # An audit re-derives each validated entry's spec hash from its config and
 # checks the value against the cited run's sidecar.
 # -----------------------------------------------------------------------------
-[[tuning_constants]]
+[[class_tuning_constants]]
 # The PT-E-SIFT-4K product tuning (accv2026 fig3 stage cv): THE cross-validated
 # essential class value.
-problem   = "essential"
+class     = "essential"
 features  = "sift"
 dataset   = "phototourism"
 shape     = "welsch"
 efficiency_constant = 1.597
 tuning    = { config = "LocalOptimizationDoneRight/accv2026/configs/pt_e_miscal.toml", name = "default", hash = "a63bf6e4d2759720", arm = "IG  +Lift", pending_hash = "c8ab3b542f3fb519" }
 
-[[tuning_constants]]
+[[class_tuning_constants]]
 # The essential class tier deploys the PT-E cell's value.
-problem   = "essential"
+class     = "essential"
 features  = "any"
 dataset   = "any"
 shape     = "welsch"
-transfer  = { problem = "essential", features = "sift", dataset = "phototourism" }
+transfer  = { class = "essential", features = "sift", dataset = "phototourism" }
 
-[[tuning_constants]]
-problem   = "essential"
+[[class_tuning_constants]]
+class     = "essential"
 features  = "splg"
 dataset   = "scannet1500"
 shape     = "welsch"
 efficiency_constant = 1.795
 tuning    = { config = "LocalOptimizationDoneRight/accv2026/configs/accv2026_sn_e_miscal.toml", name = "default", hash = "a63bf6e4d2759720", arm = "IG  +Lift", pending_hash = "d71dbf14fa315cd1" }
 
-[[tuning_constants]]
+[[class_tuning_constants]]
 # until the PT-F product tuning lands
-problem   = "fundmat"
+class     = "fund_mat"
 features  = "any"
 dataset   = "any"
 shape     = "welsch"
-transfer  = { problem = "essential", features = "any", dataset = "any" }
+transfer  = { class = "essential", features = "any", dataset = "any" }
 
-[[tuning_constants]]
+[[class_tuning_constants]]
 # until the HEB-H rotation-only product tuning succeeds at its gate
-problem   = "homography"
+class     = "homography"
 features  = "any"
 dataset   = "any"
 shape     = "welsch"
-transfer  = { problem = "essential", features = "any", dataset = "any" }
+transfer  = { class = "essential", features = "any", dataset = "any" }
 
-[[tuning_constants]]
+[[class_tuning_constants]]
 # The radial pipeline deploys the homography class's value; no radial cell exists
-problem   = "radial_homography"
+class     = "radial_homography"
 features  = "any"
 dataset   = "any"
 shape     = "welsch"
-transfer  = { problem = "homography", features = "any", dataset = "any" }
+transfer  = { class = "homography", features = "any", dataset = "any" }
 
-[[tuning_constants]]
+[[class_tuning_constants]]
 # The radial-camera arm deploys the homography class's value until the
 # BlobBoards calibration-set product tuning lands
-problem   = "radial_camera"
+class     = "radial_camera"
 features  = "any"
 dataset   = "any"
 shape     = "welsch"
-transfer  = { problem = "homography", features = "any", dataset = "any" }
+transfer  = { class = "homography", features = "any", dataset = "any" }
 
-[[tuning_constants]]
+[[class_tuning_constants]]
 # no PnP cell tuned yet (candidate data: BlobBoards)
-problem   = "absolute_pose"
+class     = "absolute_pose"
 features  = "any"
 dataset   = "any"
 shape     = "welsch"
-transfer  = { problem = "essential", features = "any", dataset = "any" }
+transfer  = { class = "essential", features = "any", dataset = "any" }

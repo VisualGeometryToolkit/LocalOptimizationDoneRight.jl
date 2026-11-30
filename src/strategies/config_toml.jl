@@ -58,7 +58,7 @@ end
 for T in values(LODR_STRATEGY_TAGS)
     # only a strategy with a width, or Welsch-HQ-ECM's plain efficiency constant, has one to resolve
     (:width in fieldnames(T) || :efficiency_constant in fieldnames(T)) || continue
-    @eval VgtkEstimation.lo_resolve_efficiency_constant(::Type{<:$T}, K::Type, v::AbstractString; class::Symbol) =
+    @eval VgtkEstimation.lo_resolve_efficiency_constant(::Type{<:$T}, K::Type, v::AbstractString; class::Type) =
         v == "cross_validated" ?
         tuning_constant(class, tag_of(LOSS_TAGS, K)).efficiency_constant :
         throw(ArgumentError("efficiency_constant must be a number or \"cross_validated\", got $(repr(v))"))
