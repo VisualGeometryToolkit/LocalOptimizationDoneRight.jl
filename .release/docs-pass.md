@@ -1,4 +1,14 @@
-docs-pass: 985430c
+docs-pass: 858a221
+landing: LocalOptimizationDoneRight/localoptimizationdoneright.github.io (no hand edit: the site is the Docs workflow's build of docs/src)
+
+# LocalOptimizationDoneRight 0.8.0 on the Core 0.14 stack — at 858a221
+
+The pages and docstrings follow the port and audits 3–5 (`tuning_constant(P, shape; …)` by problem type, configuration v4,
+`LadderDirection`, the `lo_resolve_efficiency_constant(T, K, class, v)` hook); gated green: the docs build with its doctest
+(b6 job 14040), the suite's `docs`, `readme`, `naming` and `agent docs` items (b10 job 14114). accv2026 is pinned and
+outside this pass.
+
+# (previous record) docs-pass: 985430c
 landing: LocalOptimizationDoneRight/localoptimizationdoneright.github.io (no hand edit: the site is the Docs workflow's build of docs/src; it shows 0.7.3 once main's Docs job deploys it)
 
 # 0.7.3 docs pass (julia-docs-pass), at 087dfaf
