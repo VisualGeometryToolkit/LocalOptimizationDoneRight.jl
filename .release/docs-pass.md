@@ -1,7 +1,7 @@
-docs-pass: 858a221
+docs-pass: 927eab1
 landing: LocalOptimizationDoneRight/localoptimizationdoneright.github.io (no hand edit: the site is the Docs workflow's build of docs/src)
 
-# LocalOptimizationDoneRight 0.8.0 on the Core 0.14 stack — at 858a221
+# LocalOptimizationDoneRight 0.8.0 on the Core 0.14 stack — at 927eab1 (the [sources] removed and the floors raised since 858a221: Project.toml and the CHANGELOG's solve-branch note only)
 
 The pages and docstrings follow the port and audits 3–5 (`tuning_constant(P, shape; …)` by problem type, configuration v4,
 `LadderDirection`, the `lo_resolve_efficiency_constant(T, K, class, v)` hook); gated green: the docs build with its doctest
