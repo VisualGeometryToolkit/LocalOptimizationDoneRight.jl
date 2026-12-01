@@ -17,7 +17,8 @@ makedocs(;
     modules=[LocalOptimizationDoneRight],
     repo=Remotes.GitHub("VisualGeometryToolkit", "LocalOptimizationDoneRight.jl"),
     authors="James Pritts <jbpritts@gmail.com>, Kevin Köser",
-    sitename="Robust Local Optimization Done Right",
+    # The site is unversioned (built from main): the name carries the version it documents.
+    sitename="Robust Local Optimization Done Right v$(pkgversion(LocalOptimizationDoneRight))",
     format=Documenter.HTML(;
         assets=["assets/landing_tagline.css", "assets/landing_tagline.js"],
         prettyurls=get(ENV, "CI", "false") == "true" || get(ENV, "LODR_DOCS_DEPLOY", "0") == "1",
