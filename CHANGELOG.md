@@ -128,11 +128,6 @@ changes (the suite's expected values are unchanged).
 - accv2026 reproduces with LocalOptimizationDoneRight 0.7.x (its own pinned environment); its migration is the
   planned paper re-run. It is not a member of 0.8's workspace, and the naming and duplication gates leave it out.
 
-### On the solve branch only (TEMPORARY, removed when Core 0.14 etc. are registered)
-
-- `[sources]` path entries point at the monorepo's solve branch; the README test develops the sourced stack
-  packages from their paths.
-
 ## 0.7.3: on VisualGeometryToolkitCore 0.13; accv2026 on Eval 0.10's storage design and keyed products
 
 A patch: the package's code is unchanged. The package, test and accv2026 (with accv2026/envs/superansac) move to

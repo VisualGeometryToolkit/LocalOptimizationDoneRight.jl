@@ -18,12 +18,6 @@ VisualGeometryToolkitEstimation = "9a478df9-9a37-4dc7-9070-58617efe7573"
 LinearAlgebra = "1"
 StaticArrays = "1.9"
 Statistics = "1.11"
-VisualGeometryToolkitCore = "0.14"
-VisualGeometryToolkitEstimation = "0.13"
+VisualGeometryToolkitCore = "0.14.0"
+VisualGeometryToolkitEstimation = "0.13.0"
 julia = "1.13"
-
-# TEMPORARY: solve branch; remove when Core 0.14 etc. are registered (PoseLib, which the tests load to run the
-# PoseLib-backed refines, is in test/Project.toml's [sources])
-[sources]
-VisualGeometryToolkitCore = {path = "/home/jbpritts/src/_wt-solve-core014/VisualGeometryToolkitCore"}
-VisualGeometryToolkitEstimation = {path = "/home/jbpritts/src/_wt-solve-core014/VisualGeometryToolkitEstimation"}
