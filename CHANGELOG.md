@@ -1,6 +1,6 @@
 # LocalOptimizationDoneRight changelog
 
-## 0.8.0 (unreleased): on VisualGeometryToolkitCore 0.14's `solve(problem, algorithm)`
+## 0.8.0: on VisualGeometryToolkitCore 0.14's `solve(problem, algorithm)`
 
 The breaking minor on VisualGeometryToolkitCore 0.14, VisualGeometryToolkitEstimation 0.13 and PoseLib 0.4
 (`[compat]` `"0.14"`, `"0.13"`, `"0.4"`), the stack's SciML-style estimation interface. The strategies are values, as
