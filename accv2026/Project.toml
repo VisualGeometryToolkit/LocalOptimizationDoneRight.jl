@@ -41,7 +41,7 @@ path = ".."
 path = "lib/RansacLibLO"
 
 [compat]
-CUDA = "5.11"
+CUDA = "5.11, 6"
 DataFrames = "1.8"
 Dates = "1"
 DrWatson = "2.19"
