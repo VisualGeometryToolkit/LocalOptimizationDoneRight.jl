@@ -1,5 +1,16 @@
 # LocalOptimizationDoneRight changelog
 
+## 0.8.1
+
+- **Julia 1.13.4 or newer** (`julia = "1.13.4"`, was `"1.13"`), the stack's one Julia floor. On Julia 1.13.0 (macOS,
+  Apple silicon) NLLSsolver 5.3.4's `updatesymA!` raises an `ArgumentError` from `Base.unaliascopy` of a
+  `StaticArrays.SizedArray` under VisualGeometryToolkitCore's Levenberg–Marquardt route; on the same runners Julia
+  1.13.4 runs it without error (RadiometricCamera 0.6.2, General #178313's review). The test and docs environments carry
+  the same floor; the pinned paper project accv2026/ (with envs/superansac and lib/RansacLibLO) keeps its own. No API
+  change, no record change.
+- Also in this release, the CompatHelper widenings of accv2026's compat merged since 0.8.0 (the
+  0.14/0.13/0.12/0.9/0.8/0.4 stack, CUDA 6, MAT 0.13).
+
 ## 0.8.0: on VisualGeometryToolkitCore 0.14's `solve(problem, algorithm)`
 
 The breaking minor on VisualGeometryToolkitCore 0.14, VisualGeometryToolkitEstimation 0.13 and PoseLib 0.4

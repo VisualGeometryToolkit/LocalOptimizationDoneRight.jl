@@ -15,7 +15,7 @@ local_optimization_strategy))`).
 
 ## Installation
 
-The package requires Julia 1.13 or later. The example below also loads the
+The package requires Julia 1.13.4 or later. The example below also loads the
 packages it composes with:
 
 ```julia-repl
