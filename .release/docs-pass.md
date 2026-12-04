@@ -1,3 +1,15 @@
+docs-pass: bcce5dd
+landing: LocalOptimizationDoneRight/localoptimizationdoneright.github.io (no hand edit: the site is the Docs workflow's build of docs/src)
+
+# LocalOptimizationDoneRight 0.8.1, the Julia 1.13.4 floor — at bcce5dd
+
+- API diff since 0.8.0: none (no file under src/ changed).
+- Every statement of the required Julia version says 1.13.4: README.md and docs/src/index.md. accv2026 is pinned and
+  outside this review.
+- Docs build: green in the fresh-clone gate on Julia 1.13.4 (vcai job 17487).
+
+---
+
 docs-pass: 927eab1
 landing: LocalOptimizationDoneRight/localoptimizationdoneright.github.io (no hand edit: the site is the Docs workflow's build of docs/src)
 
