@@ -84,16 +84,17 @@ PhotoTourism from 2.23° to 1.58° with a correctly specified inlier scale and f
 *Keywords: robust estimation · RANSAC · local optimization · half-quadratic lifting ·
 graduated non-convexity*
 
-## Install
+## Installation
 
 ### The package
-
-The package requires Julia 1.13.4 or later. The Getting started example below
-also loads the packages it composes with:
 
 ```julia-repl
 pkg> add LocalOptimizationDoneRight VisualGeometryToolkitEstimation VisualGeometryToolkitCore
 ```
+
+LocalOptimizationDoneRight requires Julia 1.13.4 or later. It and every
+dependency are in Julia's General registry. The Getting started example below
+also loads the packages it composes with.
 
 ### The paper's experiments
 

@@ -15,12 +15,13 @@ local_optimization_strategy))`).
 
 ## Installation
 
-The package requires Julia 1.13.4 or later. The example below also loads the
-packages it composes with:
-
 ```julia-repl
 pkg> add LocalOptimizationDoneRight VisualGeometryToolkitEstimation VisualGeometryToolkitCore
 ```
+
+LocalOptimizationDoneRight requires Julia 1.13.4 or later. It and every
+dependency are in Julia's General registry. The example below also loads the
+packages it composes with.
 
 ## Example
 
